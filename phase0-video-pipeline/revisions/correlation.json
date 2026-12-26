@@ -1,0 +1,11 @@
+{
+  "request": "Make the wrong-arrow scene more fun for a 12-year-old",
+  "scene": "arrow",
+  "set": {
+    "narration": "It is tempting to draw an arrow from one to the other. But has your cooler ever handed you a mango? No. So that arrow is wrong.",
+    "events": [
+      {"id": "e1", "target": "cause", "action": "reveal", "on": "draw an arrow", "durationMs": 900},
+      {"id": "e2", "target": "cause", "action": "block", "on": "No.", "durationMs": 400}
+    ]
+  }
+}

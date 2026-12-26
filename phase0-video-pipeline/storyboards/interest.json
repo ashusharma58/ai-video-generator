@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1, "id": "interest", "title": "Simple or compound interest?", "kind": "comparison",
+  "audience": "Students and first-time savers in India", "voice": "indian-english-male",
+  "learningObjective": "Explain why compound interest pulls ahead of simple interest over time.",
+  "provenance": {"script": "stand-in"},
+  "scenes": [
+    {
+      "id": "hook", "purpose": "Show a surprising gap between two equal rates", "title": "Same 10% rate. Why is one double?",
+      "narration": "Two savings plans both pay ten percent a year. After twenty years, one has more than double the other. Why?",
+      "visual": {"component": "hook", "icons": [{"id": "simple", "icon": "line", "tone": "teal", "label": "Plan A"}, {"id": "compound", "icon": "curve", "tone": "marigold", "label": "Plan B"}]},
+      "events": [{"id": "e1", "target": "compound", "action": "emphasize", "on": "one has more", "durationMs": 1800}]
+    },
+    {
+      "id": "rules", "purpose": "State the one difference in the rules", "title": "What earns the interest?",
+      "narration": "Put ten thousand rupees in each. With simple interest, only your original money earns. With compound interest, your original money earns, and so does the interest you have already collected.",
+      "visual": {"component": "comparison",
+        "left": {"heading": "Simple", "icon": "line"}, "right": {"heading": "Compound", "icon": "curve"},
+        "points": [
+          {"id": "a1", "side": "left", "text": "Original money earns"},
+          {"id": "b1", "side": "right", "text": "Original money earns"},
+          {"id": "b2", "side": "right", "text": "Past interest earns too"}
+        ]},
+      "events": [
+        {"id": "e1", "target": "a1", "action": "reveal", "on": "only your original"},
+        {"id": "e2", "target": "b1", "action": "reveal", "on": "your original money earns, and"},
+        {"id": "e3", "target": "b2", "action": "reveal", "on": "so does the interest"}
+      ]
+    },
+    {
+      "id": "year-one", "purpose": "Show that nothing differs at first", "title": "Year one: no difference",
+      "narration": "In year one, you cannot tell them apart. Both plans earn one thousand rupees.",
+      "visual": {"component": "comparison",
+        "left": {"heading": "Simple", "icon": "line"}, "right": {"heading": "Compound", "icon": "curve"},
+        "blocks": [
+          {"id": "a0", "side": "left", "label": "₹10,000", "value": 10000}, {"id": "a1", "side": "left", "label": "+ ₹1,000", "value": 1000, "accent": true},
+          {"id": "b0", "side": "right", "label": "₹10,000", "value": 10000}, {"id": "b1", "side": "right", "label": "+ ₹1,000", "value": 1000, "accent": true}
+        ]},
+      "events": [
+        {"id": "e1", "target": "a1", "action": "reveal", "on": "earn one"},
+        {"id": "e2", "target": "b1", "action": "reveal", "on": "earn one"}
+      ]
+    },
+    {
+      "id": "growing", "purpose": "Show interest itself growing under compounding", "title": "Compound: the interest grows",
+      "narration": "But watch the compound plan. In year two, it earns eleven hundred. In year three, twelve hundred and ten. The interest is growing, because last year's interest is now earning too.",
+      "visual": {"component": "timeline", "growthLabel": "Interest earned on interest", "points": [
+        {"id": "y1", "label": "Year 1", "value": 1000, "display": "₹1,000"},
+        {"id": "y2", "label": "Year 2", "value": 1100, "display": "₹1,100"},
+        {"id": "y3", "label": "Year 3", "value": 1210, "display": "₹1,210"}
+      ]},
+      "events": [
+        {"id": "e2", "target": "y2", "action": "reveal", "on": "eleven hundred", "durationMs": 700},
+        {"id": "e3", "target": "y3", "action": "reveal", "on": "twelve hundred", "durationMs": 700}
+      ]
+    },
+    {
+      "id": "gap", "purpose": "Show the gap widening on one scale", "title": "Then the gap opens up",
+      "narration": "At ten years, simple interest gives you twenty thousand, and compound gives you about twenty-six thousand. At twenty years, it is thirty thousand against sixty-seven thousand.",
+      "visual": {"component": "chart", "axis": ["Start", "5 yr", "10 yr", "15 yr", "20 yr"],
+        "basis": "Calculated: ₹10,000 at 10% a year, added yearly",
+        "series": [
+          {"id": "simple", "label": "Simple", "tone": "teal", "values": [10000, 15000, 20000, 25000, 30000], "marks": [{"index": 2, "display": "₹20,000"}, {"index": 4, "display": "₹30,000"}]},
+          {"id": "compound", "label": "Compound", "tone": "marigold", "values": [10000, 16105, 25937, 41772, 67275], "marks": [{"index": 2, "display": "₹25,937"}, {"index": 4, "display": "₹67,275"}]}
+        ]},
+      "events": [
+        {"id": "e1", "target": "simple", "action": "advance", "on": "simple interest", "durationMs": 1300, "toIndex": 2},
+        {"id": "e2", "target": "compound", "action": "advance", "on": "compound gives", "durationMs": 1300, "toIndex": 2},
+        {"id": "e3", "target": "simple", "action": "advance", "on": "it is thirty", "durationMs": 1200, "toIndex": 4},
+        {"id": "e4", "target": "compound", "action": "advance", "on": "against", "durationMs": 1300, "toIndex": 4}
+      ]
+    },
+    {
+      "id": "debt", "purpose": "Transfer the idea to debt", "title": "It works on debt too",
+      "narration": "The same maths can work against you. Leave a credit card bill unpaid, and you pay interest on the interest. The debt grows by itself.",
+      "visual": {"component": "comparison",
+        "left": {"heading": "Savings", "icon": "sprout"}, "right": {"heading": "Unpaid card", "icon": "card"},
+        "points": [
+          {"id": "a1", "side": "left", "text": "Interest earns you interest"},
+          {"id": "b1", "side": "right", "text": "Interest costs you interest"},
+          {"id": "b2", "side": "right", "text": "The debt grows by itself"}
+        ]},
+      "events": [
+        {"id": "e1", "target": "right", "action": "reveal", "on": "Leave a credit"},
+        {"id": "e2", "target": "b1", "action": "reveal", "on": "you pay interest"},
+        {"id": "e3", "target": "b2", "action": "reveal", "on": "The debt"}
+      ]
+    },
+    {
+      "id": "takeaway", "purpose": "Name time as the key ingredient", "title": "Compounding needs one thing most: time.",
+      "narration": "So simple interest adds the same amount every year. Compound interest adds a little more each year. And its most important ingredient is time.",
+      "visual": {"component": "takeaway", "emphasis": "time.", "icons": [{"id": "i1", "icon": "curve", "tone": "marigold"}, {"id": "i2", "icon": "clock", "tone": "teal"}]},
+      "events": [{"id": "e1", "target": "i2", "action": "reveal", "on": "ingredient"}]
+    }
+  ]
+}

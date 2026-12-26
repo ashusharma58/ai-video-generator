@@ -1,0 +1,48 @@
+{
+  "name": "upi-v2",
+  "voice": "stand-in",
+  "voiceKey": "stand-in/kokoro-v1.0/hf_alpha",
+  "script": {
+    "script": "stand-in"
+  },
+  "revision": {
+    "from": "upi-v1",
+    "request": "Make the labels larger in the request scene",
+    "scene": "request",
+    "kinds": [
+      "visual"
+    ]
+  },
+  "passed": true,
+  "checks": {
+    "size1080x1920": true,
+    "h264": true,
+    "frameRate": true,
+    "allFramesPresent": true,
+    "aacAudio": true,
+    "between60And90Seconds": true,
+    "audioMatchesVideoLength": true,
+    "decodesCleanly": true,
+    "captionsAtMostTwoLines": true,
+    "captionsInsideScenes": true
+  },
+  "seconds": 77.133333,
+  "megabytes": 3.556783,
+  "lufs": -16.1,
+  "narration": {
+    "recorded": [],
+    "reused": 7
+  },
+  "rendering": {
+    "rendered": [
+      "request"
+    ],
+    "reused": 6
+  },
+  "elapsedSeconds": {
+    "narration": 0.4,
+    "timing": 1.7,
+    "rendering": 37,
+    "total": 41.5
+  }
+}

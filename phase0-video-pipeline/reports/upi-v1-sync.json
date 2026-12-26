@@ -1,0 +1,17 @@
+{
+  "words": 164,
+  "matched": 154,
+  "medianGapMs": -67,
+  "p95GapMs": 173,
+  "within200ms": 0.981,
+  "differences": [
+    "\"tea seller's\" heard as \"T-seller's\"",
+    "'organisation' heard as 'organization'",
+    "'thirty' heard as '30'",
+    "'on to' heard as 'onto'",
+    "'thirty' heard as '30'",
+    "'NPCI' heard as 'NPC I'",
+    "'thirty' heard as '30'",
+    "'four' heard as 'for'"
+  ]
+}

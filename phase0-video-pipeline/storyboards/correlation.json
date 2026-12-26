@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1, "id": "correlation", "title": "Do air coolers sell mangoes?", "kind": "concept",
+  "audience": "Curious beginners, no statistics needed", "voice": "indian-english-female",
+  "learningObjective": "Tell correlation from causation and look for a hidden common cause.",
+  "provenance": {"script": "stand-in"},
+  "scenes": [
+    {
+      "id": "hook", "purpose": "Pose a silly causal claim", "title": "Do air coolers sell mangoes?",
+      "narration": "Every year, when air cooler sales go up, mango sales go up too. So, do coolers make people hungry for mangoes?",
+      "visual": {"component": "hook", "icons": [{"id": "cooler", "icon": "cooler", "tone": "teal", "label": "Air coolers"}, {"id": "mango", "icon": "mango", "tone": "marigold", "label": "Mangoes"}]},
+      "events": [
+        {"id": "e1", "target": "cooler", "action": "emphasize", "on": "air cooler", "durationMs": 1300},
+        {"id": "e2", "target": "mango", "action": "emphasize", "on": "mango sales", "durationMs": 1300}
+      ]
+    },
+    {
+      "id": "together", "purpose": "Define correlation from a picture", "title": "The two rise together",
+      "narration": "Picture the sales as two lines. From February to May, they climb together. When two things move together like this, we call it correlation.",
+      "visual": {"component": "chart", "axis": ["Feb", "Mar", "Apr", "May"], "basis": "Illustrative shape, not real sales data",
+        "series": [
+          {"id": "coolers", "label": "Coolers", "tone": "teal", "values": [12, 34, 66, 92]},
+          {"id": "mangoes", "label": "Mangoes", "tone": "marigold", "values": [5, 20, 50, 80]}
+        ]},
+      "events": [
+        {"id": "e1", "target": "coolers", "action": "advance", "on": "From February", "durationMs": 2400, "toIndex": 3},
+        {"id": "e2", "target": "mangoes", "action": "advance", "on": "From February", "durationMs": 2400, "toIndex": 3}
+      ]
+    },
+    {
+      "id": "arrow", "purpose": "Reject the direct causal arrow", "title": "Does one cause the other?",
+      "narration": "It is tempting to draw an arrow from one to the other. But a cooler does not put a mango in your basket. That arrow is wrong.",
+      "visual": {"component": "diagram",
+        "nodes": [{"id": "cooler", "icon": "cooler", "tone": "teal", "label": "Coolers", "col": 1, "row": 2}, {"id": "mango", "icon": "mango", "tone": "marigold", "label": "Mangoes", "col": 3, "row": 2}],
+        "links": [{"id": "cause", "from": "cooler", "to": "mango", "label": "Causes?"}]},
+      "events": [
+        {"id": "e1", "target": "cause", "action": "reveal", "on": "draw an arrow", "durationMs": 900},
+        {"id": "e2", "target": "cause", "action": "block", "on": "does not", "durationMs": 400}
+      ]
+    },
+    {
+      "id": "hidden", "purpose": "Reveal the common cause", "title": "Look for a hidden third thing",
+      "narration": "Now step back, and a third thing appears. Summer. Hot days sell coolers. And summer is also when mangoes ripen. One hidden cause is driving both.",
+      "visual": {"component": "diagram",
+        "nodes": [
+          {"id": "summer", "icon": "sun", "tone": "marigold", "label": "Summer", "col": 2, "row": 1},
+          {"id": "cooler", "icon": "cooler", "tone": "teal", "label": "Coolers", "col": 1, "row": 2}, {"id": "mango", "icon": "mango", "tone": "marigold", "label": "Mangoes", "col": 3, "row": 2}],
+        "links": [{"id": "l1", "from": "summer", "to": "cooler"}, {"id": "l2", "from": "summer", "to": "mango"}],
+        "note": {"id": "note", "text": "One hidden cause drives both"}},
+      "events": [
+        {"id": "e1", "target": "summer", "action": "reveal", "on": "Summer"},
+        {"id": "e2", "target": "l1", "action": "reveal", "on": "sell coolers", "durationMs": 700},
+        {"id": "e3", "target": "l2", "action": "reveal", "on": "mangoes ripen", "durationMs": 700},
+        {"id": "e4", "target": "note", "action": "reveal", "on": "One hidden"}
+      ]
+    },
+    {
+      "id": "words", "purpose": "Separate the two terms", "title": "Two words, two meanings",
+      "narration": "So keep these two words apart. Correlation means two things move together. Causation means one thing makes the other happen.",
+      "visual": {"component": "comparison",
+        "left": {"heading": "Correlation", "icon": "line"}, "right": {"heading": "Causation", "icon": "cause"},
+        "points": [{"id": "a1", "side": "left", "text": "Two things move together"}, {"id": "b1", "side": "right", "text": "One makes the other happen"}]},
+      "events": [
+        {"id": "e1", "target": "a1", "action": "reveal", "on": "two things move"},
+        {"id": "e2", "target": "b1", "action": "reveal", "on": "one thing makes"}
+      ]
+    },
+    {
+      "id": "questions", "purpose": "Give a reusable check", "title": "Three questions to ask",
+      "narration": "Before you believe a claim, ask three questions. Could it be chance? Could the cause run the other way? Could something else be driving both?",
+      "visual": {"component": "steps", "items": [
+        {"id": "q1", "icon": "dice", "tone": "plain", "label": "Could it be chance?"},
+        {"id": "q2", "icon": "swap", "tone": "teal", "label": "Could it run the other way?"},
+        {"id": "q3", "icon": "sun", "tone": "marigold", "label": "Is something else driving both?"}
+      ]},
+      "events": [
+        {"id": "e1", "target": "q1", "action": "reveal", "on": "Could it be"},
+        {"id": "e2", "target": "q2", "action": "reveal", "on": "Could the cause"},
+        {"id": "e3", "target": "q3", "action": "reveal", "on": "Could something"}
+      ]
+    },
+    {
+      "id": "takeaway", "purpose": "Leave a memorable rule", "title": "Moving together is a clue, not a proof.",
+      "narration": "Moving together is a clue. It is not a proof. When two things rise side by side, look for the summer behind them.",
+      "visual": {"component": "takeaway", "emphasis": "not a proof.", "support": {"id": "sup", "text": "Look for the summer behind them."}, "icons": [{"id": "i1", "icon": "eye", "tone": "teal"}, {"id": "i2", "icon": "sun", "tone": "marigold"}]},
+      "events": [{"id": "e1", "target": "i2", "action": "reveal", "on": "look for"}, {"id": "e2", "target": "sup", "action": "reveal", "on": "look for"}]
+    }
+  ]
+}

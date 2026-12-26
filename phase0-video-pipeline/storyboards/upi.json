@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1, "id": "upi", "title": "What happens when you pay by UPI?", "kind": "process",
+  "audience": "Everyday UPI users in India", "voice": "indian-english-female",
+  "learningObjective": "Name the four moves behind a UPI payment and see that the money stays with banks.",
+  "provenance": {"script": "stand-in"},
+  "scenes": [
+    {
+      "id": "hook", "purpose": "Raise the question with a familiar moment", "title": "What happens when you pay by UPI?",
+      "narration": "You scan a code, type your PIN, and the tea seller's phone says paid. So what happened in between?",
+      "say": {"PIN": "pin"},
+      "visual": {"component": "hook", "icons": [{"id": "you", "icon": "phone", "tone": "teal", "label": "You"}, {"id": "tea", "icon": "chai", "tone": "marigold", "label": "Tea seller"}]},
+      "events": [
+        {"id": "tea-in", "target": "tea", "action": "reveal", "on": "tea seller's"},
+        {"id": "you-stress", "target": "you", "action": "emphasize", "on": "scan", "durationMs": 1600}
+      ]
+    },
+    {
+      "id": "players", "purpose": "Introduce the four participants", "title": "Four players do the work",
+      "narration": "Four players are involved. Your UPI app. Your bank. The shop's bank. And in the middle, NPCI, the organisation that runs UPI.",
+      "say": {"UPI": "U P I", "NPCI": "N P C I"},
+      "visual": {"component": "diagram", "placeholders": true,
+        "nodes": [
+          {"id": "app", "icon": "phone", "tone": "teal", "label": "Your app", "col": 1, "row": 1},
+          {"id": "npci", "icon": "hub", "tone": "plain", "label": "NPCI", "col": 2, "row": 2},
+          {"id": "bank", "icon": "bank", "tone": "teal", "label": "Your bank", "col": 1, "row": 3},
+          {"id": "shopbank", "icon": "bank", "tone": "marigold", "label": "Shop's bank", "col": 3, "row": 3}
+        ],
+        "links": [{"id": "l-app", "from": "app", "to": "npci"}, {"id": "l-bank", "from": "npci", "to": "bank"}, {"id": "l-shop", "from": "npci", "to": "shopbank"}]},
+      "events": [
+        {"id": "e1", "target": "app", "action": "reveal", "on": "Your UPI app"},
+        {"id": "e2", "target": "bank", "action": "reveal", "on": "Your bank"},
+        {"id": "e3", "target": "shopbank", "action": "reveal", "on": "The shop's bank"},
+        {"id": "e4", "target": "npci", "action": "reveal", "on": "in the middle"},
+        {"id": "e5", "target": "l-app", "action": "reveal", "on": "organisation"},
+        {"id": "e6", "target": "l-bank", "action": "reveal", "on": "that runs"},
+        {"id": "e7", "target": "l-shop", "action": "reveal", "on": "runs"}
+      ]
+    },
+    {
+      "id": "request", "purpose": "The app only sends a request", "title": "1. Your app sends a request", "continues": true,
+      "narration": "First, your app sends a request to NPCI. Pay thirty rupees to this shop. NPCI passes it on to your bank. So far, no money has moved.",
+      "say": {"NPCI": "N P C I"},
+      "visual": {"component": "diagram",
+        "nodes": [
+          {"id": "app", "icon": "phone", "tone": "teal", "label": "Your app", "col": 1, "row": 1},
+          {"id": "npci", "icon": "hub", "tone": "plain", "label": "NPCI", "col": 2, "row": 2},
+          {"id": "bank", "icon": "bank", "tone": "teal", "label": "Your bank", "col": 1, "row": 3},
+          {"id": "shopbank", "icon": "bank", "tone": "marigold", "label": "Shop's bank", "col": 3, "row": 3}
+        ],
+        "links": [{"id": "l-app", "from": "app", "to": "npci"}, {"id": "l-bank", "from": "npci", "to": "bank"}, {"id": "l-shop", "from": "npci", "to": "shopbank"}]},
+      "events": [
+        {"id": "e1", "target": "app", "action": "emphasize", "on": "your app", "durationMs": 1000},
+        {"id": "e2", "target": "l-app", "action": "send", "on": "sends a request", "durationMs": 1900, "token": {"text": "Pay ₹30", "kind": "message"}},
+        {"id": "e3", "target": "npci", "action": "emphasize", "on": "Pay thirty", "durationMs": 1600},
+        {"id": "e4", "target": "l-bank", "action": "send", "on": "passes it", "durationMs": 1600, "token": {"text": "Pay ₹30", "kind": "message"}}
+      ]
+    },
+    {
+      "id": "debit", "purpose": "The payer's bank checks and debits", "title": "2. Your bank checks and debits",
+      "narration": "Your bank checks two things. Is the PIN right? And is there enough balance? If both are fine, it takes thirty rupees from your account.",
+      "say": {"PIN": "pin"},
+      "visual": {"component": "steps", "items": [
+        {"id": "pin", "icon": "lock", "tone": "teal", "label": "Check the PIN"},
+        {"id": "balance", "icon": "bank", "tone": "teal", "label": "Check the balance"},
+        {"id": "debited", "icon": "rupee", "tone": "marigold", "label": "Debit ₹30", "detail": "Taken from your account"}
+      ]},
+      "events": [
+        {"id": "e1", "target": "pin", "action": "reveal", "on": "Is the PIN"},
+        {"id": "e2", "target": "balance", "action": "reveal", "on": "is there enough"},
+        {"id": "e3", "target": "debited", "action": "reveal", "on": "it takes"}
+      ]
+    },
+    {
+      "id": "credit", "purpose": "The payee's bank credits the shop", "title": "3. The shop's bank credits",
+      "narration": "Next, NPCI tells the shop's bank to add thirty rupees to the shop's account. A confirmation travels back to your app. The two banks settle up with each other later, in batches.",
+      "say": {"NPCI": "N P C I"},
+      "visual": {"component": "diagram",
+        "nodes": [
+          {"id": "app", "icon": "phone", "tone": "teal", "label": "Your app", "col": 1, "row": 1},
+          {"id": "npci", "icon": "hub", "tone": "plain", "label": "NPCI", "col": 2, "row": 2},
+          {"id": "bank", "icon": "bank", "tone": "teal", "label": "Your bank", "col": 1, "row": 3},
+          {"id": "shopbank", "icon": "bank", "tone": "marigold", "label": "Shop's bank", "col": 3, "row": 3}
+        ],
+        "links": [{"id": "l-app", "from": "app", "to": "npci"}, {"id": "l-bank", "from": "npci", "to": "bank"}, {"id": "l-shop", "from": "npci", "to": "shopbank"}, {"id": "l-settle", "from": "bank", "to": "shopbank", "label": "Settle later"}]},
+      "events": [
+        {"id": "e1", "target": "l-shop", "action": "send", "on": "tells the shop's bank", "durationMs": 1900, "token": {"text": "Add ₹30", "kind": "message"}},
+        {"id": "e2", "target": "shopbank", "action": "emphasize", "on": "add thirty", "durationMs": 2000},
+        {"id": "e4", "target": "l-app", "action": "send", "on": "A confirmation", "durationMs": 1900, "reverse": true, "token": {"text": "Paid ✓", "kind": "money"}},
+        {"id": "e3", "target": "l-settle", "action": "reveal", "on": "settle up", "durationMs": 800}
+      ]
+    },
+    {
+      "id": "recap", "purpose": "Compress the process into four moves", "title": "Four moves, every time",
+      "narration": "So every payment is the same four moves. Request. Debit. Credit. Confirm.",
+      "visual": {"component": "flow", "stages": [
+        {"id": "s1", "icon": "message", "tone": "plain", "label": "Request", "detail": "Your app asks NPCI"},
+        {"id": "s2", "icon": "bank", "tone": "teal", "label": "Debit", "detail": "Your bank takes ₹30"},
+        {"id": "s3", "icon": "bank", "tone": "marigold", "label": "Credit", "detail": "The shop's bank adds ₹30"},
+        {"id": "s4", "icon": "check", "tone": "teal", "label": "Confirm", "detail": "The payment is complete"}
+      ]},
+      "events": [
+        {"id": "e1", "target": "s1", "action": "reveal", "on": "Request"},
+        {"id": "e2", "target": "s2", "action": "reveal", "on": "Debit"},
+        {"id": "e3", "target": "s3", "action": "reveal", "on": "Credit"},
+        {"id": "e4", "target": "s4", "action": "reveal", "on": "Confirm."}
+      ]
+    },
+    {
+      "id": "takeaway", "purpose": "Leave one correct idea behind", "title": "Banks move the money. UPI carries the message.",
+      "narration": "Here is the idea to keep. In a normal UPI payment, your money stays with the banks. UPI carries the message that tells them to move it.",
+      "say": {"UPI": "U P I"},
+      "visual": {"component": "takeaway", "emphasis": "UPI carries the message.", "icons": [{"id": "i1", "icon": "bank", "tone": "teal"}, {"id": "i2", "icon": "message", "tone": "marigold"}]},
+      "events": [{"id": "e1", "target": "i1", "action": "reveal", "on": "your money stays"}, {"id": "e2", "target": "i2", "action": "reveal", "on": "UPI carries"}]
+    }
+  ]
+}

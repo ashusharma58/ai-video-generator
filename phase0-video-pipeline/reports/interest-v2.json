@@ -1,0 +1,48 @@
+{
+  "name": "interest-v2",
+  "voice": "stand-in",
+  "voiceKey": "stand-in/kokoro-v1.0/hm_omega",
+  "script": {
+    "script": "stand-in"
+  },
+  "revision": {
+    "from": "interest-v1",
+    "request": "Spell maths as math in the captions of the debt scene",
+    "scene": "debt",
+    "kinds": [
+      "caption"
+    ]
+  },
+  "passed": true,
+  "checks": {
+    "size1080x1920": true,
+    "h264": true,
+    "frameRate": true,
+    "allFramesPresent": true,
+    "aacAudio": true,
+    "between60And90Seconds": true,
+    "audioMatchesVideoLength": true,
+    "decodesCleanly": true,
+    "captionsAtMostTwoLines": true,
+    "captionsInsideScenes": true
+  },
+  "seconds": 77.4,
+  "megabytes": 3.718087,
+  "lufs": -16.3,
+  "narration": {
+    "recorded": [],
+    "reused": 7
+  },
+  "rendering": {
+    "rendered": [
+      "debt"
+    ],
+    "reused": 6
+  },
+  "elapsedSeconds": {
+    "narration": 0.4,
+    "timing": 1.7,
+    "rendering": 32.4,
+    "total": 36.9
+  }
+}
