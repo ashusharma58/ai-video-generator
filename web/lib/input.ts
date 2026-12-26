@@ -1,0 +1,27 @@
+import {z} from 'zod';
+import {LIMITS} from './records';
+
+const n = (max: number) => max.toLocaleString('en-IN');
+export const voice = z.enum(['indian-english-female', 'indian-english-male']);
+export const rev = z.number().int().nonnegative();
+export const pin = z.object({versionId: z.string().max(60), rev});
+export const projectChange = z.object({
+  rev,
+  title: z.string().trim().min(1, 'A video needs a name.').max(LIMITS.title, `Keep the name under ${n(LIMITS.title)} characters.`).optional(),
+  voice: voice.optional(),
+  idea: z.object({
+    topic: z.string().max(LIMITS.topic, `Keep the topic under ${n(LIMITS.topic)} characters.`),
+    audience: z.string().max(LIMITS.audience, `Keep the audience under ${n(LIMITS.audience)} characters.`),
+    notes: z.string().max(LIMITS.notes, `Keep notes under ${n(LIMITS.notes)} characters.`),
+  }).partial().optional(),
+});
+export const narrationChange = pin.extend({
+  narration: z.record(z.string().max(40), z.string()
+    .min(LIMITS.narrationMin, 'Narration is too short.').max(LIMITS.narrationMax, `Keep each scene under ${n(LIMITS.narrationMax)} characters.`)
+    .regex(/[\p{L}\p{N}]/u, 'Narration needs words.')),
+});
+export const revisionRequest = pin.extend({
+  request: z.string().trim().min(1, 'Describe the change first.').max(LIMITS.request, `Keep requests under ${n(LIMITS.request)} characters.`),
+  sceneId: z.string().max(40).nullable(),
+});
+export const ideaMessage = z.object({text: z.string().trim().min(1, 'Write a message first.').max(LIMITS.topic, `Keep messages under ${n(LIMITS.topic)} characters.`)});

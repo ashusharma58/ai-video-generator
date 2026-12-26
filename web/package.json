@@ -1,0 +1,36 @@
+{
+  "name": "namastevideo-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db": "node --import tsx scripts/dev-db.ts",
+    "access": "node --env-file-if-exists=.env.local --import tsx scripts/access.ts",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/anek-latin": "^6.0.0",
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@remotion/player": "^4.0.551",
+    "better-auth": "^1.7.32",
+    "mongodb": "^7.10.1",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.551",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "mongodb-memory-server": "^12.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
