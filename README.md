@@ -1,5 +1,8 @@
-# AI video generator
+# NamasteVideo.ai
 
-NamasteVideo.ai: turns a topic into a short, narrated explainer video.
+Turns an idea into a 60 to 90 second explainer video with narration, motion graphics and captions.
 
-The code so far is the video pipeline prototype in [`phase0-video-pipeline`](phase0-video-pipeline/README.md). Its README has the setup steps and what is still a stand-in.
+- [`web/`](web/README.md): the app. Sign-in, dashboard, ideas, storyboard review and approval.
+- [`phase0-video-pipeline/`](phase0-video-pipeline/README.md): the scene contract, drawing code, voice and rendering. The app imports its contract and drawing code, so there is one storyboard format.
+
+Both are npm workspaces. Run `npm install` once in this folder, with Node 22 or newer.

@@ -1,0 +1,12 @@
+{
+  "name": "namastevideo",
+  "private": true,
+  "workspaces": ["phase0-video-pipeline", "web"],
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "test": "npm test --workspaces",
+    "typecheck": "npm run typecheck --workspaces"
+  }
+}
