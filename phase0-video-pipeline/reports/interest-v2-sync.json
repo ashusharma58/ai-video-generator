@@ -1,0 +1,16 @@
+{
+  "words": 170,
+  "matched": 161,
+  "medianGapMs": -60,
+  "p95GapMs": 200,
+  "within200ms": 0.938,
+  "differences": [
+    "'ten percent' heard as '10%'",
+    "'twenty' heard as '20'",
+    "'eleven hundred.' heard as '1100.'",
+    "'too.' heard as 'two.'",
+    "'twenty-six' heard as 'twenty six'",
+    "'sixty-seven' heard as 'sixty seven'",
+    "'math' heard as 'maths'"
+  ]
+}

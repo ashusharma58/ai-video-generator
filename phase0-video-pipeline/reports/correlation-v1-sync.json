@@ -1,0 +1,10 @@
+{
+  "words": 166,
+  "matched": 165,
+  "medianGapMs": -67,
+  "p95GapMs": 193,
+  "within200ms": 0.97,
+  "differences": [
+    "'sales' heard as 'sails'"
+  ]
+}

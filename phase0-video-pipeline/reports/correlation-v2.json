@@ -1,0 +1,49 @@
+{
+  "name": "correlation-v2",
+  "voice": "stand-in",
+  "voiceKey": "stand-in/kokoro-v1.0/hf_alpha",
+  "script": {
+    "script": "stand-in"
+  },
+  "revision": {
+    "from": "correlation-v1",
+    "request": "Make the wrong-arrow scene more fun for a 12-year-old",
+    "scene": "arrow",
+    "kinds": [
+      "visual",
+      "narration"
+    ]
+  },
+  "passed": true,
+  "checks": {
+    "size1080x1920": true,
+    "h264": true,
+    "frameRate": true,
+    "allFramesPresent": true,
+    "aacAudio": true,
+    "between60And90Seconds": true,
+    "audioMatchesVideoLength": true,
+    "decodesCleanly": true,
+    "captionsAtMostTwoLines": true,
+    "captionsInsideScenes": true
+  },
+  "seconds": 72.6,
+  "megabytes": 3.497234,
+  "lufs": -15.9,
+  "narration": {
+    "recorded": [],
+    "reused": 7
+  },
+  "rendering": {
+    "rendered": [
+      "arrow"
+    ],
+    "reused": 6
+  },
+  "elapsedSeconds": {
+    "narration": 0.5,
+    "timing": 1.7,
+    "rendering": 32.6,
+    "total": 37
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "upi-v1",
+  "voice": "stand-in",
+  "voiceKey": "stand-in/kokoro-v1.0/hf_alpha",
+  "script": {
+    "script": "stand-in"
+  },
+  "passed": true,
+  "checks": {
+    "size1080x1920": true,
+    "h264": true,
+    "frameRate": true,
+    "allFramesPresent": true,
+    "aacAudio": true,
+    "between60And90Seconds": true,
+    "audioMatchesVideoLength": true,
+    "decodesCleanly": true,
+    "captionsAtMostTwoLines": true,
+    "captionsInsideScenes": true
+  },
+  "seconds": 77.133333,
+  "megabytes": 3.536109,
+  "lufs": -16.1,
+  "narration": {
+    "recorded": [],
+    "reused": 7
+  },
+  "rendering": {
+    "rendered": [
+      "hook",
+      "players",
+      "request",
+      "debit",
+      "credit",
+      "recap",
+      "takeaway"
+    ],
+    "reused": 0
+  },
+  "elapsedSeconds": {
+    "narration": 0.4,
+    "timing": 1.8,
+    "rendering": 218.3,
+    "total": 223
+  }
+}
