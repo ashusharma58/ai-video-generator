@@ -3,7 +3,9 @@ import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {parseStoryboard, type Storyboard} from '../contract';
 import {buildTimeline} from '../timeline';
+import {folderCache} from './cache';
 import {checkOutput} from './check';
+import {footnote} from './footnote';
 import {interpretRevision, planStoryboard} from './plan';
 import {openStudio, renderVideo} from './render';
 import {applyRevision, type Revision} from './revise';
@@ -27,17 +29,11 @@ const need = (name: keyof typeof args): string => {
 };
 const readJson = async (file: string) => JSON.parse(await fs.readFile(file, 'utf8'));
 const writeJson = (file: string, value: unknown) => fs.writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
-const SPEECH = 'runs/cache/speech', SCENES = 'runs/cache/scenes';
+const SPEECH = folderCache('runs/cache/speech'), SCENES = folderCache('runs/cache/scenes');
 
 function voiceSource(value: string): VoiceSource {
   if (value !== 'stand-in' && value !== 'elevenlabs') throw new Error(`Unknown voice source "${value}"`);
   return value;
-}
-
-/** The on-screen note: discloses AI narration, and marks anything that is only a stand-in. */
-function footnote(board: Storyboard, voice: VoiceSource) {
-  const standIns = [board.provenance.script === 'stand-in' && 'script', voice === 'stand-in' && 'voice'].filter(Boolean);
-  return standIns.length ? `Draft: stand-in ${standIns.join(' and ')}` : 'AI-generated narration';
 }
 
 async function make(board: Storyboard, name: string, voice: VoiceSource, revision?: object) {
@@ -51,7 +47,7 @@ async function make(board: Storyboard, name: string, voice: VoiceSource, revisio
   const track = path.join(dir, 'narration.wav'), partial = path.join(dir, 'unchecked.mp4');
   await writeTrack(board.scenes.map((s) => speech[s.id]), timeline.speechOffsets, timeline.frames / 30, track);
   const timed = performance.now();
-  const rendering = await renderVideo(timeline.scenes, footnote(board, voice), track, SCENES, partial);
+  const rendering = await renderVideo({scenes: timeline.scenes, footnote: footnote(board, voice), track, cache: SCENES, output: partial});
   const rendered = performance.now();
   const check = await checkOutput(partial, timeline);
   const seconds = (from: number, to: number) => Math.round((to - from) / 100) / 10;

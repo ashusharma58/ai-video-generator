@@ -110,7 +110,8 @@ div.banner.note { display: grid; gap: 10px; justify-items: start; }
 .card-actions { display: flex; gap: 16px; font-size: 0.875rem; }
 .stage { font-size: 0.9375rem; }
 .stage-review { color: var(--accent); }
-.stage-approved { color: var(--good); }
+.stage-making { color: var(--accent); }
+.stage-approved, .stage-ready { color: var(--good); }
 .stage-attention { color: var(--bad); font-weight: 600; }
 .frame { aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; background: #edf1ef; border: 1px solid var(--line); }
 .cover-blank { background: var(--wash); display: grid; align-content: center; padding: 18px; }
@@ -157,6 +158,22 @@ dialog::backdrop { background: rgb(32 20 32 / 0.45); }
 .history li + li { border-top: 1px solid var(--line); padding-top: 12px; }
 .history p { overflow-wrap: anywhere; }
 
+/* Video */
+.making { max-width: 620px; display: grid; gap: 16px; justify-items: start; margin-bottom: 48px; }
+.stages { display: grid; gap: 2px; width: 100%; }
+.stages li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 14px; border-left: 4px solid var(--line); color: var(--soft); }
+.stages .done { border-color: var(--good); color: var(--ink); }
+.stages .now { border-color: var(--accent); color: var(--ink); font-weight: 640; background: var(--accent-wash); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.finished { display: grid; grid-template-columns: minmax(0, min(400px, calc((100vh - 60px) * 9 / 16))) minmax(0, 560px); gap: 48px; align-items: start; }
+.player { position: sticky; top: 16px; display: grid; gap: 10px; }
+.player video { display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; background: #edf1ef; }
+.about { display: grid; gap: 18px; justify-items: start; }
+.about > .panel, .about > details, .about > .banner { width: 100%; margin: 0; }
+.about .title { font-size: 1.625rem; letter-spacing: -0.02em; }
+.jumps { margin-top: 8px; display: grid; gap: 2px; }
+.jumps .link { font-variant-numeric: tabular-nums; min-width: 5ch; text-align: left; }
+
 @media (max-width: 1080px) {
   .split, .review { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .side { position: static; max-height: none; }
@@ -172,6 +189,8 @@ dialog::backdrop { background: rgb(32 20 32 / 0.45); }
   .banner.row { padding: 12px 16px; }
   h1 { font-size: 1.625rem; }
   .review-head { grid-template-columns: minmax(0, 1fr); }
+  .finished { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .player { position: static; max-width: 340px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 14px; }
   .scene { grid-template-columns: 116px minmax(0, 1fr); gap: 16px; }
   .scene-picture .secondary { white-space: normal; height: auto; padding: 6px; }

@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {ICONS, parseStoryboard, sceneSchema, storyboardSchema, visualSchema, type Scene, type Storyboard} from '../contract';
 import type {Revision} from './revise';
 
-const MODEL = process.env.GEMINI_MODEL ?? 'gemini-3.8-flash';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const ATTEMPTS = 3;
 
 const rules = `You plan 60-90 second vertical explainer videos for viewers in India, in plain spoken English.

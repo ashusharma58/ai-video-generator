@@ -23,5 +23,6 @@ export const narrationChange = pin.extend({
 export const revisionRequest = pin.extend({
   request: z.string().trim().min(1, 'Describe the change first.').max(LIMITS.request, `Keep requests under ${n(LIMITS.request)} characters.`),
   sceneId: z.string().max(40).nullable(),
+  fromVideo: z.boolean().default(false),
 });
 export const ideaMessage = z.object({text: z.string().trim().min(1, 'Write a message first.').max(LIMITS.topic, `Keep messages under ${n(LIMITS.topic)} characters.`)});

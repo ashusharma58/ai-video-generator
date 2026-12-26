@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import test from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import test, {mock} from 'node:test';
 import {parseStoryboard, type Storyboard} from '../src/contract';
+import {folderCache} from '../src/pipeline/cache';
+import {narrate, VoiceServiceError} from '../src/pipeline/voice';
 import {applyRevision} from '../src/pipeline/revise';
 import {speakable, timeWords, type SceneSpeech} from '../src/speech-text';
 import {buildTimeline, FPS, groupCaptions} from '../src/timeline';
@@ -111,4 +116,30 @@ test('revisions are classified by what they change and leave other scenes alone'
   }
   const board = parseStoryboard(load('upi'));
   assert.throws(() => applyRevision(board, {request: '', scene: 'request', set: {}}), /changes nothing/);
+});
+
+test('ElevenLabs lines that worked are kept, so trying again only pays for the rest', async (t) => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'speech-')), tone = path.join(dir, 'tone.mp3');
+  t.after(() => { mock.restoreAll(); fs.rmSync(dir, {recursive: true}); });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=30', '-ac', '1', tone]);
+  Object.assign(process.env, {ELEVENLABS_API_KEY: 'test', ELEVENLABS_VOICE_FEMALE: 'f', ELEVENLABS_VOICE_MALE: 'm'});
+  const board = parseStoryboard(load('upi')), cache = folderCache(path.join(dir, 'cache'));
+  let calls = 0, broken = 3;
+  mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (++calls === broken) return new Response('{}', {status: 429});
+    return Response.json({audio_base64: fs.readFileSync(tone).toString('base64'), alignment: evenSpeech(JSON.parse(String(init.body)).text).alignment});
+  });
+  await assert.rejects(narrate(board, 'elevenlabs', cache), (e) => e instanceof VoiceServiceError && e.status === 429);
+  assert.equal(calls, 3);
+  const {speech} = await narrate(board, 'elevenlabs', cache);
+  assert.equal(calls, 3 + board.scenes.length - 2);
+  assert.deepEqual(board.scenes.map((s) => speech[s.id].reused), board.scenes.map((_, i) => i < 2));
+  await narrate(board, 'elevenlabs', cache);
+  assert.equal(calls, 3 + board.scenes.length - 2);
+
+  // Timing for other words is refused and never kept.
+  mock.method(globalThis, 'fetch', async () => Response.json({audio_base64: fs.readFileSync(tone).toString('base64'), alignment: evenSpeech('Something else').alignment}));
+  const other = folderCache(path.join(dir, 'other'));
+  await assert.rejects(narrate(board, 'elevenlabs', other), /does not match/);
+  assert.ok(!fs.existsSync(path.join(dir, 'other')));
 });

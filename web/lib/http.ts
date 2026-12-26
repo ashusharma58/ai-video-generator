@@ -17,7 +17,7 @@ const reply = (status: number, code: string, message: string) => Response.json({
  */
 export function endpoint<S extends z.ZodType = z.ZodNever, P = Record<string, never>>(
   schema: S | null,
-  run: (call: {ownerId: string; body: z.infer<S>; params: P; url: URL}) => Promise<unknown>,
+  run: (call: {ownerId: string; body: z.infer<S>; params: P; url: URL; request: Request}) => Promise<unknown>,
 ) {
   return async (request: Request, context: {params: Promise<P>}): Promise<Response> => {
     try {
@@ -35,7 +35,8 @@ export function endpoint<S extends z.ZodType = z.ZodNever, P = Record<string, ne
         if (!parsed.success) return reply(400, 'invalid', parsed.error.issues[0]?.message ?? 'Check what you entered.');
         body = parsed.data;
       }
-      const result = await run({ownerId: user.id, body: body as z.infer<S>, params: await context.params, url: new URL(request.url)});
+      const result = await run({ownerId: user.id, body: body as z.infer<S>, params: await context.params, url: new URL(request.url), request});
+      if (result instanceof Response) return result;
       return Response.json(result ?? {ok: true}, {headers: {'cache-control': 'private, no-store'}});
     } catch (error) {
       if (error instanceof Problematic) return reply(error.status, error.code, error.message);

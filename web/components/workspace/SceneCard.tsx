@@ -25,7 +25,7 @@ export function SceneCard({index, timed, seconds, locked, changed, retimed, play
     <li id={`scene-${scene.id}`} className="scene">
       <div className="scene-picture">
         <ScenePreview timed={timed} playing={playing} onEnd={() => onPlay(false)} label={`Scene ${index + 1} picture: ${PICTURES[scene.visual.component]}, titled ${scene.title}`} />
-        <button type="button" className="secondary small" aria-label={`${playing ? 'Stop' : 'Play'} scene ${index + 1}`} onClick={() => { onPlay(!playing); setChecked(true); }}>{playing ? 'Stop' : 'Play, no sound yet'}</button>
+        <button type="button" className="secondary small" aria-label={`${playing ? 'Stop' : 'Play'} scene ${index + 1}`} onClick={() => { onPlay(!playing); setChecked(true); }}>{playing ? 'Stop' : 'Play without sound'}</button>
       </div>
       <div className="scene-words">
         <h2>Scene {index + 1} <span className="muted">about {Math.round(seconds)} seconds</span> {changed && <span className="tag">Changed</span>}</h2>
