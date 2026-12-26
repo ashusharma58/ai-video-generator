@@ -65,7 +65,8 @@ export function groupCaptions(words: Word[], sceneFrames: number): Caption[] {
   }));
 }
 
-export function buildTimeline(board: Storyboard, speech: Record<string, SceneSpeech>): Timeline {
+/** Lays out every scene without judging the total, so a draft of any length can be previewed. */
+export function layoutTimeline(board: Storyboard, speech: Record<string, SceneSpeech>): Timeline {
   let cursor = 0;
   const speechOffsets: number[] = [];
   const scenes = board.scenes.map((scene, index): TimedScene => {
@@ -97,9 +98,14 @@ export function buildTimeline(board: Storyboard, speech: Record<string, SceneSpe
     cursor += frames;
     return {scene, frames, cues, captions: groupCaptions(captionWords, frames), nextContinues: board.scenes[index + 1]?.continues ?? false, last};
   });
-  const seconds = cursor / FPS;
+  return {frames: cursor, speechOffsets, scenes};
+}
+
+export function buildTimeline(board: Storyboard, speech: Record<string, SceneSpeech>): Timeline {
+  const timeline = layoutTimeline(board, speech);
+  const seconds = timeline.frames / FPS;
   if (seconds < 60 || seconds > 90) {
     throw new Error(`The video would be ${seconds.toFixed(1)}s, outside 60–90s. Edit the narration and approve it again.`);
   }
-  return {frames: cursor, speechOffsets, scenes};
+  return timeline;
 }
