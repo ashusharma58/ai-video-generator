@@ -1,13 +1,15 @@
 'use client';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {useMemo, useRef, useState, type FormEvent, type RefObject} from 'react';
+import {useMemo, useRef, useState, type ReactNode} from 'react';
 import {messageOf} from '@/lib/client/api';
-import {LIMITS, voiceLabel, type HistoryEntry, type ProjectView, type VersionView} from '@/lib/records';
+import {voiceLabel, type HistoryEntry, type ProjectView, type VersionView} from '@/lib/records';
 import {estimateTimeline, lengthVerdict, secondsOf} from '@/lib/story/estimate';
+import {lengthRequest} from '@/lib/story/length';
 import {Ago} from '../Ago';
 import {ideaText, Suggestions} from './IdeaStep';
 import {SceneCard} from './SceneCard';
+import {Talk} from './Talk';
 import {useWorkspace} from './Workspace';
 
 export function StoryboardStep() {
@@ -20,7 +22,8 @@ export function StoryboardStep() {
           <p><strong>{pending.origin === 'plan' ? 'Writing your storyboard.' : 'Working on your change.'}</strong> You can leave this page. It carries on without you.</p>
         </div>
       )}
-      {!pending && problem && <ProblemCard problem={problem} hasStoryboard={Boolean(active)} />}
+      {/* An answer to a request appears in the conversation, wherever that is on screen. */}
+      {!pending && problem && (problem.origin === 'plan' || active?.state === 'approved') && <ProblemCard problem={problem} hasStoryboard={Boolean(active)} />}
       {active ? <Review key={active.id} active={active} /> : !pending && !problem && (
         <section className="empty"><h1>No storyboard yet</h1><p>Enter a topic first.</p><Link className="button primary" href={`/projects/${view.id}/idea`}>Go to the idea</Link></section>
       )}
@@ -49,7 +52,7 @@ export function ProblemCard({problem, hasStoryboard}: {problem: NonNullable<Proj
 }
 
 /** Scene lengths on one scale, against the 60 to 90 seconds a video may run. */
-function LengthStrip({active, seconds, total}: {active: VersionView; seconds: number[]; total: number}) {
+function LengthStrip({active, seconds, total, children}: {active: VersionView; seconds: number[]; total: number; children: ReactNode}) {
   const scale = Math.max(100, total), verdict = lengthVerdict(total), at = (s: number) => `${(s / scale) * 100}%`;
   return (
     <section className="length" aria-label="Estimated length">
@@ -59,7 +62,32 @@ function LengthStrip({active, seconds, total}: {active: VersionView; seconds: nu
         <div className="strip-scenes">{active.board.scenes.map((s, i) => <a key={s.id} href={`#scene-${s.id}`} tabIndex={-1} style={{width: at(seconds[i])}}>{i + 1}</a>)}</div>
       </div>
       {verdict.message && <p className={verdict.ok ? 'small' : 'error-text'}>{verdict.message}</p>}
+      {children}
     </section>
+  );
+}
+
+/** Asks the writer for a version of the right length. Its words come back for approval like any other change. */
+export function FitLength({active, seconds, onAsked}: {active: VersionView; seconds: number; onAsked?: () => void}) {
+  const {view, act, flush, current} = useWorkspace();
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  // The stand-in cannot write, so offering this would only disappoint.
+  if (view.standInWriter) return null;
+  return (
+    <div>
+      <button type="button" className="secondary" disabled={busy || Boolean(view.pending)} onClick={async () => {
+        setBusy(true); setError('');
+        try {
+          if (await flush()) {
+            const now = current().active ?? active;
+            await act('/storyboard/revise', {versionId: now.id, rev: now.rev, request: lengthRequest(now.board, seconds), sceneId: null});
+            onAsked?.();
+          } else setError('Your last edit is not saved yet, so nothing else was changed.');
+        } catch (e) { setError(messageOf(e)); }
+        setBusy(false);
+      }}>{seconds > 75 ? 'Suggest a shorter script' : 'Suggest a longer script'}</button>
+      {error && <p role="alert" className="error-text">{error}</p>}
+    </div>
   );
 }
 
@@ -125,7 +153,7 @@ function Review({active}: {active: VersionView}) {
           {error && <p role="alert" className="error-text">{error}</p>}
         </div>
       </div>
-      <LengthStrip active={active} seconds={seconds} total={total} />
+      <LengthStrip active={active} seconds={seconds} total={total}>{!approved && !lengthVerdict(total).ok && <FitLength active={active} seconds={total} />}</LengthStrip>
 
       <div className="review">
         <div>
@@ -143,48 +171,15 @@ function Review({active}: {active: VersionView}) {
           </details>
         </div>
         <aside className="side">
-          {!approved && <Ask active={active} scope={scope} setScope={setScope} inputRef={requestRef} />}
+          {!approved && (
+            <Talk scenes={board.scenes} whole="Whole storyboard" scope={scope} setScope={setScope} inputRef={requestRef} blocked={Boolean(view.pending)}
+              standInHint={'Until the AI writer is connected, only simple requests work: make the labels larger, pronounce SQL as sequel, or replace "this" with "that".'} />
+          )}
           <History entries={view.history} activeId={active.id} busy={busy || Boolean(view.pending)}
             onUse={(id) => run(() => act('/storyboard/copy', {versionId: id}))} />
         </aside>
       </div>
     </>
-  );
-}
-
-function Ask({active, scope, setScope, inputRef}: {active: VersionView; scope: string | null; setScope: (id: string | null) => void; inputRef: RefObject<HTMLTextAreaElement | null>}) {
-  const {view, act, flush, current} = useWorkspace();
-  const [text, setText] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (!text.trim()) return;
-    setBusy(true); setError('');
-    try {
-      if (!(await flush())) setError('Your last edit is not saved yet, so the request was not sent.');
-      else {
-        const now = current().active ?? active;
-        await act('/storyboard/revise', {versionId: now.id, rev: now.rev, request: text, sceneId: scope});
-        setText('');
-      }
-    } catch (e) { setError(messageOf(e)); }
-    setBusy(false);
-  }
-  return (
-    <form className="panel" onSubmit={send}>
-      <h2>Ask for a change</h2>
-      <label>Where
-        <select value={scope ?? ''} onChange={(e) => setScope(e.target.value || null)}>
-          <option value="">Whole storyboard</option>
-          {active.board.scenes.map((s, i) => <option key={s.id} value={s.id}>Scene {i + 1}: {s.title}</option>)}
-        </select>
-      </label>
-      <label>What should change?
-        <textarea ref={inputRef} rows={3} maxLength={LIMITS.request} value={text} placeholder="Make the labels larger" onChange={(e) => setText(e.target.value)} />
-      </label>
-      {view.standInWriter && <p className="muted small">Until the AI writer is connected, only simple requests work: make the labels larger, pronounce SQL as sequel, or replace "this" with "that".</p>}
-      {error && <p role="alert" className="error-text">{error}</p>}
-      <button className="secondary" disabled={busy || Boolean(view.pending) || !text.trim()}>{view.pending ? 'Working…' : 'Make this change'}</button>
-    </form>
   );
 }
 

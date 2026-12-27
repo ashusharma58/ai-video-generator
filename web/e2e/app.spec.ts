@@ -49,7 +49,7 @@ test('there is no public sign-up, and signed-out requests are refused', async ({
   const headers = {origin: env.BETTER_AUTH_URL};
   expect((await request.post('/api/auth/sign-up/email', {data: {email: 'x@example.com', password, name: 'X'}, headers})).status()).toBe(400);
   expect((await request.post('/api/auth/request-password-reset', {data: {email: people.asha}, headers})).status()).toBe(404);
-  expect((await request.get('/api/projects')).status()).toBe(401);
+  for (const path of ['/api/projects', '/api/voices', '/api/voices/indian-english-male/sample']) expect((await request.get(path)).status(), path).toBe(401);
   await page.goto('/projects/some-id/storyboard');
   await expect(page).toHaveURL(/sign-in\?next=/);
   await shot(page, 'sign-in');
@@ -101,6 +101,25 @@ test('an idea becomes an approved storyboard', async () => {
   await page.getByRole('button', {name: 'Make this change'}).click();
   await expect(page.getByText('only a few requests work')).toBeVisible();
 
+  const chat = page.getByRole('region', {name: 'Ask for a change'});
+  await expect(chat.getByRole('listitem')).toHaveCount(2);
+  await expect(chat.getByText('This is version 2.')).toBeVisible();
+
+  // One word can be fixed directly, and a caption that would say something else asks first.
+  const second = page.getByRole('listitem').filter({hasText: 'Scene 2'}).last();
+  await second.getByText('Fix a spelling or pronunciation').click();
+  await second.getByLabel(/^Word/).selectOption('UPI');
+  await second.getByLabel('Show it in captions as').fill('cards');
+  await second.getByRole('button', {name: 'Fix this word'}).click();
+  await expect(second.getByText('would show a different word')).toBeVisible();
+  await shot(page, 'word-choice');
+  await second.getByLabel('Show it in captions as').fill('U.P.I.');
+  await second.getByRole('button', {name: 'Fix this word'}).click();
+  await expect(second.getByText('is shown as “U.P.I.”')).toBeVisible();
+  await shot(page, 'storyboard-chat');
+  await second.getByRole('button', {name: 'Undo the fix for UPI'}).click();
+  await expect(second.getByText('is shown as “U.P.I.”')).toHaveCount(0);
+
   await page.getByRole('button', {name: 'Play scene 2'}).click();
   await expect(page.getByRole('button', {name: 'Stop scene 2'})).toBeVisible();
   await page.getByRole('button', {name: 'Go back to version 1'}).click();
@@ -118,7 +137,8 @@ test('an idea becomes an approved storyboard', async () => {
   await expect(recap).toHaveAttribute('readonly', '');
   await page.getByRole('button', {name: 'Edit as a new version'}).click();
   await expect(page.getByRole('button', {name: 'Approve and make video'})).toBeVisible();
-  expect(errors).toEqual([]);
+  // The only refusal is the caption that would have shown a different word.
+  expect(errors).toEqual([expect.stringContaining('422')]);
   await page.close();
 });
 
@@ -196,6 +216,7 @@ test('one person’s work is closed to another', async () => {
     ['get', '', undefined], ['patch', '', {rev: 1, title: 'Taken'}], ['delete', '', undefined], ['get', '/ideas', undefined], ['post', '/ideas', {text: 'hi'}],
     ['post', '/storyboard', undefined], ['post', '/storyboard/copy', {versionId: 'x'}], ['post', '/storyboard/approve', {versionId: 'x', rev: 0}],
     ['post', '/video', {versionId: 'x'}], ['post', '/video/cancel', {jobId: 'x'}], ['get', '/videos/x/file', undefined],
+    ['post', '/storyboard/words', {versionId: 'x', rev: 0, sceneId: 'hook', word: 'a', say: 'b'}], ['post', '/video/voice', {versionId: 'x', voice: 'indian-english-male'}], ['post', '/events', {name: 'topic.selected'}],
   ] as const) {
     const result = await ravi.request[method](`/api/projects/${id}${path}`, {data, headers});
     expect(result.status(), `${method} ${path}`).toBe(404);

@@ -1,10 +1,14 @@
 'use client';
 import Link from 'next/link';
-import {useRef, useState, type FormEvent, type RefObject} from 'react';
-import {messageOf} from '@/lib/client/api';
-import {JOB_STAGES, LIMITS, videoFile, voiceLabel, type JobStage, type JobView, type VideoView} from '@/lib/records';
+import {useRouter} from 'next/navigation';
+import {useRef, useState, type RefObject} from 'react';
+import {api, messageOf} from '@/lib/client/api';
+import {JOB_STAGES, videoFile, voiceLabel, type JobStage, type JobView, type VideoView, type Voice} from '@/lib/records';
 import {Ago} from '../Ago';
-import {ProblemCard} from './StoryboardStep';
+import {VoiceChoice} from '../VoiceChoice';
+import {FitLength, ProblemCard} from './StoryboardStep';
+import {Talk} from './Talk';
+import {WordFixes} from './WordFixes';
 import {useWorkspace} from './Workspace';
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -20,11 +24,12 @@ export function VideoStep() {
     return <main className="page"><section className="empty"><h1>Approve a storyboard first</h1><p>Its video is made from exactly what you approve.</p><Link className="button primary" href={storyboard}>Go to the storyboard</Link></section></main>;
   }
   const draft = active && active.state === 'review-ready' ? active : null;
+  const canAsk = Boolean(shown && !draft && shown.versionId === active?.id);
   const made = videos.some((v) => v.versionId === approved.id && !v.missing);
   return (
     <main className="page">
       {pending && <div role="status" className="banner working"><p><strong>Working on your change.</strong> You can leave this page. It carries on without you.</p></div>}
-      {!pending && problem && <ProblemCard problem={problem} hasStoryboard />}
+      {!pending && problem && !canAsk && <ProblemCard problem={problem} hasStoryboard />}
       {draft && !pending && (
         <div className="banner note">
           <p><strong>Version {draft.number} is waiting for your approval.</strong> {draft.summary} Its video is made once you approve it.</p>
@@ -32,7 +37,7 @@ export function VideoStep() {
         </div>
       )}
       {job?.active ? <Progress job={job} hasVideo={Boolean(shown)} /> : !made && <MakeAgain job={job} version={approved} />}
-      {shown && <Finished key={shown.id} video={shown} isNewest={shown === videos[0]} canAsk={!draft && shown.versionId === active?.id} onChoose={setChosen} />}
+      {shown && <Finished key={shown.id} video={shown} isNewest={shown === videos[0]} canAsk={canAsk} onChoose={setChosen} />}
     </main>
   );
 }
@@ -76,7 +81,9 @@ function Progress({job, hasVideo}: {job: JobView; hasVideo: boolean}) {
 
 function MakeAgain({job, version}: {job: JobView | null; version: {id: string; number: number}}) {
   const {view, act} = useWorkspace();
+  const router = useRouter();
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const current = view.active?.id === version.id ? view.active : null;
   const last = job?.versionId === version.id ? job : null, problem = last?.problem;
   const gone = view.videos.some((v) => v.versionId === version.id && v.missing);
   return (
@@ -90,8 +97,10 @@ function MakeAgain({job, version}: {job: JobView | null; version: {id: string; n
           try { await act('/video', {versionId: version.id}); } catch (e) { setError(messageOf(e)); }
           setBusy(false);
         }}>{problem ? 'Try again' : 'Make the video'}</button>}
+        {problem?.code === 'length' && problem.seconds && current && <FitLength active={current} seconds={problem.seconds} onAsked={() => router.push(`/projects/${view.id}/storyboard`)} />}
         <Link className="button secondary" href={`/projects/${view.id}/storyboard`}>Go to the storyboard</Link>
       </div>
+      {problem?.code === 'voice-choice' && current && <ChangeNarrator open version={version.id} now={current.board.voice} />}
     </section>
   );
 }
@@ -99,7 +108,7 @@ function MakeAgain({job, version}: {job: JobView | null; version: {id: string; n
 function Finished({video, isNewest, canAsk, onChoose}: {video: VideoView; isNewest: boolean; canAsk: boolean; onChoose: (id: string) => void}) {
   const {view} = useWorkspace();
   const player = useRef<HTMLVideoElement>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(false), previewed = useRef(false);
   const standIns = [video.standInScript && 'script', video.standInVoice && 'voice'].filter(Boolean).join(' and ');
   const source = videoFile(view.id, video.id);
   return (
@@ -107,7 +116,12 @@ function Finished({video, isNewest, canAsk, onChoose}: {video: VideoView; isNewe
       <div className="player">
         {video.missing ? <div className="frame cover-blank"><p>This file is no longer in storage.</p></div>
           // The captions are part of the picture. Starting just after zero makes phones show the first frame.
-          : <video ref={player} src={`${source}#t=0.001`} controls playsInline preload="metadata" aria-label={`Video of version ${video.versionNumber}: ${view.title}`} onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />}
+          : <video ref={player} src={`${source}#t=0.001`} controls playsInline preload="metadata" aria-label={`Video of version ${video.versionNumber}: ${view.title}`} onError={() => setFailed(true)}
+            onPlay={() => {
+              if (previewed.current) return;
+              previewed.current = true;
+              api('POST', `/api/projects/${view.id}/events`, {name: 'video.previewed', videoId: video.id}).catch(() => {});
+            }} onLoadedData={() => setFailed(false)} />}
         {failed && <p role="alert" className="error-text">The video could not be loaded. Check your connection, then <button type="button" className="link" onClick={() => { setFailed(false); player.current?.load(); }}>try again</button>.</p>}
       </div>
       <div className="about">
@@ -122,7 +136,8 @@ function Finished({video, isNewest, canAsk, onChoose}: {video: VideoView; isNewe
           ))}</ol>
         </details>
         {canAsk && <AskForChange video={video} player={player} />}
-        {isNewest && view.voice !== video.voice && <p className="small">You have since chosen {voiceLabel(view.voice)}. To hear it, open the storyboard and edit it as a new version. All narration and timing are then made again.</p>}
+        {canAsk && <FixWord />}
+        {canAsk && <ChangeNarrator version={video.versionId} now={video.voice} />}
         {view.videos.length > 1 && (
           <section className="panel">
             <h2>All videos</h2>
@@ -140,40 +155,56 @@ function Finished({video, isNewest, canAsk, onChoose}: {video: VideoView; isNewe
 }
 
 function AskForChange({video, player}: {video: VideoView; player: RefObject<HTMLVideoElement | null>}) {
-  const {view, act} = useWorkspace();
-  const [text, setText] = useState(''), [scope, setScope] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const blocked = Boolean(view.pending || view.job?.active);
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (!text.trim() || !view.active) return;
-    setBusy(true); setError('');
-    try {
-      await act('/storyboard/revise', {versionId: view.active.id, rev: view.active.rev, request: text, sceneId: scope || null, fromVideo: true});
-      setText('');
-    } catch (e) { setError(messageOf(e)); }
-    setBusy(false);
-  }
+  const {view} = useWorkspace();
+  const [scope, setScope] = useState<string | null>(null);
   const here = () => {
     const at = player.current?.currentTime ?? 0;
-    setScope(video.scenes.findLast((s) => s.start <= at + 0.01)?.id ?? '');
+    setScope(video.scenes.findLast((s) => s.start <= at + 0.01)?.id ?? null);
   };
   return (
-    <form className="panel" onSubmit={send}>
-      <h2>Ask for a change</h2>
-      <label>Where
-        <select value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="">Whole video</option>
-          {video.scenes.map((s, i) => <option key={s.id} value={s.id}>Scene {i + 1}: {s.title}</option>)}
-        </select>
-      </label>
+    <Talk fromVideo scenes={video.scenes} whole="Whole video" scope={scope} setScope={setScope} blocked={Boolean(view.pending || view.job?.active)}
+      standInHint={'Until the AI writer is connected, only simple requests work: make the labels larger, spell Anjali as Anjalee in captions, or replace "this" with "that".'}>
       <button type="button" className="link" onClick={here}>Use the scene on screen now</button>
-      <label>What should change?
-        <textarea rows={3} maxLength={LIMITS.request} value={text} placeholder="Make the labels larger" onChange={(e) => setText(e.target.value)} />
-      </label>
       <p className="muted small">Changes to pictures or caption spelling make a new video straight away. Changes to what is said come back to you as a storyboard to approve. This video stays either way.</p>
-      {view.standInWriter && <p className="muted small">Until the AI writer is connected, only simple requests work: make the labels larger, spell Anjali as Anjalee in captions, or replace "this" with "that".</p>}
+    </Talk>
+  );
+}
+
+function FixWord() {
+  const {view} = useWorkspace();
+  const {scenes} = view.active!.board;
+  const [id, setId] = useState(scenes[0].id), at = Math.max(0, scenes.findIndex((s) => s.id === id));
+  return (
+    <details className="panel fix">
+      <summary>Fix a spelling or pronunciation</summary>
+      <p className="muted small">A caption spelling makes a new video straight away. A pronunciation is recorded again, so it comes back to you to approve first.</p>
+      <label>Scene
+        <select value={scenes[at].id} onChange={(e) => setId(e.target.value)}>{scenes.map((s, i) => <option key={s.id} value={s.id}>Scene {i + 1}: {s.title}</option>)}</select>
+      </label>
+      <WordFixes key={scenes[at].id} scene={scenes[at]} disabled={Boolean(view.pending || view.job?.active)} />
+    </details>
+  );
+}
+
+/** The approved words stay, so another narrator needs no new storyboard approval. */
+function ChangeNarrator({version, now, open}: {version: string; now: Voice; open?: boolean}) {
+  const {view, act, flush} = useWorkspace();
+  const [voice, setVoice] = useState(view.voice), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const blocked = Boolean(view.pending || view.job?.active);
+  return (
+    <details className="panel fix" open={open}>
+      <summary>Change the narrator</summary>
+      <VoiceChoice value={voice} onChange={setVoice} disabled={blocked || busy} />
+      <p className="muted small">All narration is recorded again, and the captions and movements are timed to it. The words stay as you approved them. Videos you already have stay too.</p>
       {error && <p role="alert" className="error-text">{error}</p>}
-      <button className="secondary" disabled={busy || blocked || !text.trim()}>{blocked ? 'Working…' : 'Make this change'}</button>
-    </form>
+      <button type="button" className="secondary" disabled={blocked || busy || voice === now} onClick={async () => {
+        setBusy(true); setError('');
+        try {
+          if (await flush()) await act('/video/voice', {versionId: version, voice});
+          else setError('Your last edit is not saved yet, so nothing else was changed.');
+        } catch (e) { setError(messageOf(e)); }
+        setBusy(false);
+      }}>{voice === now ? 'This is the narrator now' : `Make it with ${voiceLabel(voice)}`}</button>
+    </details>
   );
 }

@@ -25,4 +25,12 @@ export const revisionRequest = pin.extend({
   sceneId: z.string().max(40).nullable(),
   fromVideo: z.boolean().default(false),
 });
+const fix = z.string().trim().max(60, 'Keep it under 60 characters.');
+export const wordFix = pin.extend({
+  sceneId: z.string().max(40), word: z.string().min(1).max(60),
+  caption: fix.regex(/^\S{0,30}$/u, 'A caption fix is one word of up to 30 characters, with no spaces.').optional(),
+  say: fix.optional(),
+  meaning: z.enum(['caption-only', 'spoken']).optional(),
+}).refine((f) => f.caption !== undefined || f.say !== undefined, 'Enter a spelling or a pronunciation.');
+export const narratorChange = z.object({versionId: z.string().max(60), voice});
 export const ideaMessage = z.object({text: z.string().trim().min(1, 'Write a message first.').max(LIMITS.topic, `Keep messages under ${n(LIMITS.topic)} characters.`)});
