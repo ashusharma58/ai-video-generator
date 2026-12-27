@@ -4,7 +4,7 @@ import {useRouter} from 'next/navigation';
 import {useMemo, useRef, useState, type FormEvent} from 'react';
 import {api, messageOf} from '@/lib/client/api';
 import type {FilterName} from '@/lib/projects';
-import {LIMITS, type ProjectCard, type Stage} from '@/lib/records';
+import {LIMITS, videoFile, type ProjectCard, type Stage} from '@/lib/records';
 import {estimateTimeline} from '@/lib/story/estimate';
 import {Ago} from './Ago';
 import {Dialog} from './Dialog';
@@ -14,11 +14,12 @@ type Page = {cards: ProjectCard[]; next: string | null};
 const FILTERS: {id: FilterName; label: string; empty: string}[] = [
   {id: 'all', label: 'All', empty: ''},
   {id: 'drafts', label: 'Drafts', empty: 'No drafts right now.'},
-  {id: 'approved', label: 'Approved', empty: 'Nothing is approved yet. Approve a storyboard and it appears here.'},
+  {id: 'making', label: 'Being made', empty: 'No video is being made right now.'},
+  {id: 'ready', label: 'Ready', empty: 'No finished videos yet. Approve a storyboard and its video appears here.'},
   {id: 'attention', label: 'Needs attention', empty: 'Nothing needs your attention.'},
 ];
 const STAGES: Record<Stage, string> = {
-  idea: 'Idea', writing: 'Writing storyboard', review: 'Storyboard to review', approved: 'Storyboard approved', attention: 'Needs attention',
+  idea: 'Idea', writing: 'Writing storyboard', review: 'Storyboard to review', approved: 'Storyboard approved', making: 'Making video', ready: 'Video ready', attention: 'Needs attention',
 };
 const EXAMPLE = 'What happens when you pay by UPI?';
 
@@ -86,6 +87,7 @@ export function Dashboard({initial}: {initial: Page}) {
                 <p className={`stage stage-${card.stage}`}>{STAGES[card.stage]}</p>
                 <p className="muted small"><Ago iso={card.updatedAt} /></p>
                 <div className="card-actions">
+                  {card.videoId && <a className="link" href={videoFile(card.id, card.videoId, true)} aria-label={`Download ${card.title}`}>Download</a>}
                   <button type="button" className="link" aria-label={`Rename ${card.title}`} onClick={() => setRenaming(card)}>Rename</button>
                   <button type="button" className="link" aria-label={`Delete ${card.title}`} onClick={() => setDeleting(card)}>Delete</button>
                 </div>
@@ -132,7 +134,7 @@ function Delete({card, onClose, onDone}: Action) {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   return (
     <Dialog title={`Delete “${card.title}”?`} onClose={onClose}>
-      <p>This removes the idea, its chat and every storyboard version. It cannot be undone.</p>
+      <p>This removes the idea, its chat, every storyboard version and every finished video. It cannot be undone.</p>
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="secondary" autoFocus onClick={onClose}>Keep it</button>

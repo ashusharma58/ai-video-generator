@@ -37,7 +37,7 @@ async function createVideo(page: Page, topic: string) {
   await page.getByRole('button', {name: 'Create video'}).click();
   await page.getByRole('textbox', {name: 'Topic'}).fill(topic);
   await page.getByRole('button', {name: 'Create storyboard'}).click();
-  await expect(page.getByRole('button', {name: 'Approve storyboard'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Approve and make video'})).toBeVisible();
   return page.url().match(/projects\/([^/]+)/)![1];
 }
 const saved = (page: Page) => expect(page.getByText('Saved', {exact: true})).toBeVisible();
@@ -88,7 +88,7 @@ test('an idea becomes an approved storyboard', async () => {
   // Text that cannot be saved says so and blocks approval.
   await recap.fill('Too');
   await expect(page.getByText('Not saved: this scene needs a few more words.')).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Approve storyboard'})).toBeDisabled();
+  await expect(page.getByRole('button', {name: 'Approve and make video'})).toBeDisabled();
   await recap.fill('Every payment is four moves. Request. Debit. Credit. Confirm.');
   await saved(page);
 
@@ -108,13 +108,16 @@ test('an idea becomes an approved storyboard', async () => {
 
   // An edit made a moment before approving is part of what is approved.
   await recap.fill('So every payment has four moves. Request. Debit. Credit. Confirm.');
-  await page.getByRole('button', {name: 'Approve storyboard'}).click();
-  await expect(page.getByRole('heading', {name: 'Version 3 is approved'})).toBeVisible();
-  await page.getByRole('link', {name: 'Back to the storyboard'}).click();
+  await page.getByRole('button', {name: 'Approve and make video'}).click();
+  await expect(page.getByRole('heading', {name: 'Waiting to start'})).toBeVisible();
+  await expect(page.getByText('nothing is running to make it')).toBeVisible();
+  await page.getByRole('button', {name: 'Cancel'}).click();
+  await expect(page.getByRole('heading', {name: 'Cancelled'})).toBeVisible();
+  await page.getByRole('link', {name: 'Go to the storyboard'}).click();
   await expect(recap).toHaveValue('So every payment has four moves. Request. Debit. Credit. Confirm.');
   await expect(recap).toHaveAttribute('readonly', '');
   await page.getByRole('button', {name: 'Edit as a new version'}).click();
-  await expect(page.getByRole('button', {name: 'Approve storyboard'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Approve and make video'})).toBeVisible();
   expect(errors).toEqual([]);
   await page.close();
 });
@@ -192,6 +195,7 @@ test('one person’s work is closed to another', async () => {
   for (const [method, path, data] of [
     ['get', '', undefined], ['patch', '', {rev: 1, title: 'Taken'}], ['delete', '', undefined], ['get', '/ideas', undefined], ['post', '/ideas', {text: 'hi'}],
     ['post', '/storyboard', undefined], ['post', '/storyboard/copy', {versionId: 'x'}], ['post', '/storyboard/approve', {versionId: 'x', rev: 0}],
+    ['post', '/video', {versionId: 'x'}], ['post', '/video/cancel', {jobId: 'x'}], ['get', '/videos/x/file', undefined],
   ] as const) {
     const result = await ravi.request[method](`/api/projects/${id}${path}`, {data, headers});
     expect(result.status(), `${method} ${path}`).toBe(404);
@@ -217,8 +221,8 @@ test('videos can be filtered, renamed and deleted, on a phone too', async () => 
   await page.getByRole('textbox', {name: 'Name'}).fill('Tides for sailors');
   await page.getByRole('button', {name: 'Rename', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Tides for sailors'})).toBeVisible();
-  await page.getByRole('button', {name: 'Approved'}).click();
-  await expect(page.getByText('Nothing is approved yet')).toBeVisible();
+  await page.getByRole('button', {name: 'Ready', exact: true}).click();
+  await expect(page.getByText('No finished videos yet')).toBeVisible();
   await page.getByRole('button', {name: 'All'}).click();
   await page.getByRole('button', {name: 'Delete Tides for sailors'}).click();
   await page.keyboard.press('Escape');

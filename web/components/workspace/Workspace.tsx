@@ -145,6 +145,14 @@ export function Workspace({initial, user, children}: {initial: ProjectView; user
     return () => { over = true; clearTimeout(timer); };
   }, [pendingId, refresh]);
 
+  // A video takes minutes, so it is checked at a steady, slower pace. It carries on if nobody is looking.
+  const makingId = view.job?.active ? view.job.id : null;
+  useEffect(() => {
+    if (!makingId) return;
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 3_000);
+    return () => clearInterval(timer);
+  }, [makingId, refresh]);
+
   const state = URGENCY[Math.max(URGENCY.indexOf(states.project), URGENCY.indexOf(states.board))];
   const context = useMemo<Context>(() => ({
     view, saveState: state, invalid,

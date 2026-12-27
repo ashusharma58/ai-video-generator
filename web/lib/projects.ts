@@ -3,6 +3,8 @@ import type {ClientSession, Filter} from 'mongodb';
 import {collections, ready, tx} from './db';
 import {conflict, notFound, Problematic} from './http';
 import type {Idea, MessageView, PreferenceDoc, ProjectCard, ProjectDoc, ProjectView, Stage, VersionDoc, VersionView, Voice} from './records';
+import {sweepAssets} from './assets';
+import {jobAndVideos, reapJobs} from './videos';
 import {hasGemini, writer} from './writer';
 
 /** Longer than any writing job is allowed to run, so whatever is older has died. */
@@ -45,16 +47,17 @@ export async function recoverStale(scope: {ownerId: string; projectId?: string})
 }
 
 export const FILTERS = {
-  all: undefined, drafts: ['idea', 'writing', 'review'], approved: ['approved'], attention: ['attention'],
-} satisfies Record<string, Stage[] | undefined>;
+  all: undefined, drafts: ['idea', 'writing', 'review'], making: ['making'], ready: 'video', attention: ['attention'],
+} satisfies Record<string, Stage[] | 'video' | undefined>;
 export type FilterName = keyof typeof FILTERS;
 
 export async function listProjects(ownerId: string, filter: FilterName, cursor?: string): Promise<{cards: ProjectCard[]; next: string | null}> {
   await ready();
-  await recoverStale({ownerId});
+  await Promise.all([recoverStale({ownerId}), reapJobs({ownerId})]);
   const query: Filter<ProjectDoc> = {ownerId};
   const stages = FILTERS[filter];
-  if (stages) query.stage = {$in: stages};
+  if (stages === 'video') query.latestVideoId = {$type: 'string'};
+  else if (stages) query.stage = {$in: stages};
   if (cursor) {
     const [at, id] = cursor.split('_'), date = new Date(Number(at));
     if (!id || Number.isNaN(date.getTime())) throw new Problematic(400, 'invalid', 'That page does not exist.');
@@ -69,7 +72,7 @@ export async function listProjects(ownerId: string, filter: FilterName, cursor?:
     cards: page.map((p) => {
       const board = p.activeVersionId ? boards.get(p.activeVersionId) : null;
       return {id: p._id, title: p.title, topic: p.idea.topic.slice(0, 160), stage: p.stage, updatedAt: p.updatedAt.toISOString(),
-        cover: board ? {...board, scenes: board.scenes.slice(0, 1)} : null};
+        cover: board ? {...board, scenes: board.scenes.slice(0, 1)} : null, videoId: p.latestVideoId ?? null};
     }),
     next: found.length > PAGE && last ? `${last.updatedAt.getTime()}_${last._id}` : null,
   };
@@ -90,12 +93,13 @@ const versionView = (v: VersionDoc): VersionView => ({
 export async function projectView(ownerId: string, id: string): Promise<ProjectView> {
   await ready();
   await ownedProject(ownerId, id);
-  await recoverStale({ownerId, projectId: id});
+  await Promise.all([recoverStale({ownerId, projectId: id}), reapJobs({ownerId, projectId: id})]);
   const {versions} = collections();
   // One read of the versions, newest first. Boards other than the active one are left behind.
-  const [project, log] = await Promise.all([
+  const [project, log, made] = await Promise.all([
     ownedProject(ownerId, id),
     versions.find({ownerId, projectId: id}).project<Omit<VersionDoc, 'board'>>({board: 0}).sort({createdAt: -1}).limit(100).toArray(),
+    jobAndVideos(ownerId, id),
   ]);
   const active = project.activeVersionId ? await versions.findOne({_id: project.activeVersionId, ownerId}) : null;
   const pending = log.find((v) => v.state === 'planning');
@@ -109,6 +113,7 @@ export async function projectView(ownerId: string, id: string): Promise<ProjectV
       id: v._id, number: v.number!, origin: v.origin, state: v.state, request: v.request, summary: v.summary,
       createdAt: v.createdAt.toISOString(), approvedAt: v.approvedAt?.toISOString() ?? null,
     })),
+    ...made,
     standInWriter: !hasGemini(),
   };
 }
@@ -139,13 +144,19 @@ export async function updateProject(ownerId: string, id: string, change: {rev: n
 
 export async function deleteProject(ownerId: string, id: string) {
   await tx(async (session) => {
-    const {projects, versions, messages} = collections();
+    const {projects, versions, messages, jobs, videos, assets} = collections();
     const {deletedCount} = await projects.deleteOne({_id: id, ownerId}, {session});
     if (!deletedCount) throw notFound();
     // Writing that is still running finds nothing to save its result to, and stops.
     await versions.deleteMany({projectId: id, ownerId}, {session});
     await messages.deleteMany({projectId: id, ownerId}, {session});
+    // A video still being made finds its job gone at its next sign of life, and stops.
+    await jobs.deleteMany({projectId: id, ownerId}, {session});
+    await videos.deleteMany({projectId: id, ownerId}, {session});
+    await assets.updateMany({projectId: id, ownerId}, {$set: {doomed: true}}, {session});
   });
+  // Access has already gone. If this is interrupted, a video worker finishes it.
+  await sweepAssets().catch((error) => console.error(`[files] ${(error as Error).name}`));
 }
 
 /** A simple ceiling so that a bug or a stuck key cannot run up provider use. */

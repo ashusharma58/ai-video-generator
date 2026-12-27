@@ -78,7 +78,7 @@ test('a request about one scene changes only that scene', async () => {
   const board = await plan('UPI');
   const next = await revise(board, 'Make scene three’s labels larger');
   assert.ok('scenes' in next);
-  assert.deepEqual(describeChange(board, next), {summary: 'Changed: scene 3 label size.', changedScenes: ['request']});
+  assert.deepEqual(describeChange(board, next), {summary: 'Changed: scene 3 label size.', changedScenes: ['request'], story: false});
   assert.deepEqual(next.scenes.map((s) => s.narration), board.scenes.map((s) => s.narration));
 });
 

@@ -43,7 +43,7 @@ Settings, read from the environment or an uncommitted `.env.local`:
 - `src/pipeline/`: planning, voice, rendering, checks, revisions, and the command line.
 - `tools/check_sync.py`: transcribes a finished video with a separate speech recogniser to check words and timing.
 
-Recordings and scene clips are cached by content, so a revision re-records only changed words and redraws only changed scenes. A revision that changes spoken words is refused until it is approved with `--approve-story`.
+The app's video worker (`../web/worker`) uses this same code. Recordings and scene clips are cached by content, so a revision re-records only changed words and redraws only changed scenes. A revision that changes spoken words is refused until it is approved with `--approve-story`.
 
 ## Results, 26 December 2026
 

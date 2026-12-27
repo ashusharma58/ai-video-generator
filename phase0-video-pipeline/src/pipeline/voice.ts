@@ -1,17 +1,29 @@
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import type {Storyboard} from '../contract';
-import {speakable, type Alignment, type SceneSpeech} from '../speech-text';
+import {speakable, timeWords, type Alignment, type SceneSpeech} from '../speech-text';
+import type {ClipCache} from './cache';
 
 const exec = promisify(execFile);
 export const RATE = 48000;
 export type VoiceSource = 'elevenlabs' | 'stand-in';
 export type Narration = SceneSpeech & {file: string; reused: boolean};
 type Line = {id: string; text: string; before: string; after: string};
-type Voice = {key: string; speak: (lines: Line[], out: string) => Promise<void>};
+type Voice = {
+  key: string; extension: 'mp3' | 'wav';
+  /** Writes `<id>.<extension>` and `<id>.json` for each line, calling `done` as soon as a line is complete. */
+  speak: (lines: Line[], out: string, done: (line: Line) => Promise<void>, signal?: AbortSignal) => Promise<void>;
+};
+
+/** The voice service refused or failed. `status` is its HTTP status. */
+export class VoiceServiceError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+const STANDIN_SCRIPT = path.resolve(import.meta.dirname, '../../tools/standin_voice.py');
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -23,22 +35,24 @@ function setting(name: string): string {
 function elevenLabs(narrator: Storyboard['voice']): Voice {
   const key = setting('ELEVENLABS_API_KEY');
   const voice = setting(narrator === 'indian-english-female' ? 'ELEVENLABS_VOICE_FEMALE' : 'ELEVENLABS_VOICE_MALE');
-  const model = process.env.ELEVENLABS_MODEL ?? 'eleven_multilingual_v2';
+  const model = process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2';
   return {
     key: `elevenlabs/${model}/${voice}`,
-    speak: async (lines, out) => {
+    extension: 'mp3',
+    speak: async (lines, out, done, signal) => {
       for (const line of lines) {
         const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`, {
           method: 'POST',
           headers: {'xi-api-key': key, 'content-type': 'application/json'},
           body: JSON.stringify({text: line.text, model_id: model, previous_text: line.before || undefined, next_text: line.after || undefined}),
-          signal: AbortSignal.timeout(90_000),
+          signal: AbortSignal.any([AbortSignal.timeout(90_000), ...(signal ? [signal] : [])]),
         });
-        if (!response.ok) throw new Error(`ElevenLabs refused scene "${line.id}" (HTTP ${response.status})`);
+        if (!response.ok) throw new VoiceServiceError(`ElevenLabs refused scene "${line.id}" (HTTP ${response.status})`, response.status);
         const body = (await response.json()) as {audio_base64?: string; alignment?: Alignment | null};
         if (!body.audio_base64 || !body.alignment) throw new Error(`ElevenLabs returned no audio or timing for scene "${line.id}"`);
         await fs.writeFile(path.join(out, `${line.id}.mp3`), Buffer.from(body.audio_base64, 'base64'));
         await fs.writeFile(path.join(out, `${line.id}.json`), JSON.stringify(body.alignment));
+        await done(line);
       }
     },
   };
@@ -49,10 +63,12 @@ function standIn(narrator: Storyboard['voice']): Voice {
   const voice = narrator === 'indian-english-female' ? 'hf_alpha' : 'hm_omega';
   return {
     key: `stand-in/kokoro-v1.0/${voice}`,
-    speak: async (lines, out) => {
+    extension: 'wav',
+    speak: async (lines, out, done, signal) => {
       const input = path.join(out, 'lines.json');
       await fs.writeFile(input, JSON.stringify(lines));
-      await exec(setting('STANDIN_PYTHON'), ['tools/standin_voice.py', setting('STANDIN_MODELS'), voice, input, out]);
+      await exec(setting('STANDIN_PYTHON'), [STANDIN_SCRIPT, setting('STANDIN_MODELS'), voice, input, out], {signal});
+      for (const line of lines) await done(line);
     },
   };
 }
@@ -63,41 +79,49 @@ async function samplesOf(file: string): Promise<Int16Array> {
 }
 
 /** Narrates every scene, reusing audio whose words, voice and model have not changed. */
-export async function narrate(board: Storyboard, source: VoiceSource, cache: string): Promise<{speech: Record<string, Narration>; voiceKey: string}> {
+export async function narrate(board: Storyboard, source: VoiceSource, cache: ClipCache, signal?: AbortSignal): Promise<{speech: Record<string, Narration>; voiceKey: string}> {
   const voice = source === 'elevenlabs' ? elevenLabs(board.voice) : standIn(board.voice);
   const texts = board.scenes.map((s) => speakable(s).text);
+  const scenes = new Map(board.scenes.map((s) => [s.id, s]));
   const lines = board.scenes.map((s, i): Line & {hash: string} => ({
     id: s.id, text: texts[i], before: texts[i - 1] ?? '', after: texts[i + 1] ?? '',
     // Neighbouring text only shapes intonation, so it does not force a new recording.
     hash: createHash('sha256').update(JSON.stringify([voice.key, texts[i]])).digest('hex').slice(0, 24),
   }));
-  await fs.mkdir(cache, {recursive: true});
-  const cached = new Set(await fs.readdir(cache));
-  const missing = lines.filter((l) => !cached.has(`${l.hash}.json`));
+  const speech: Record<string, Narration> = {};
+  /** Refuses silent audio and unusable timing before anything is kept. */
+  const load = async (id: string, file: string, timing: string, reused: boolean): Promise<Narration> => {
+    const samples = await samplesOf(file);
+    if (!samples.some((s) => Math.abs(s) > 1000)) throw new Error(`The audio for scene "${id}" is silent`);
+    const loaded = {file, duration: samples.length / RATE, alignment: JSON.parse(await fs.readFile(timing, 'utf8')) as Alignment, reused};
+    timeWords(scenes.get(id)!, loaded);
+    return loaded;
+  };
+  const missing: typeof lines = [];
+  for (const line of lines) {
+    // The timing is stored last, so finding it means that the recording is complete.
+    const timing = await cache.find(`${line.hash}.json`), file = timing && await cache.find(`${line.hash}.${voice.extension}`);
+    if (timing && file) speech[line.id] = await load(line.id, file, timing, true);
+    else missing.push(line);
+  }
   if (missing.length) {
-    const temp = await fs.mkdtemp(path.join(cache, 'new-'));
+    const temp = await fs.mkdtemp(path.join(tmpdir(), 'narration-'));
     try {
-      await voice.speak(missing, temp);
-      const made = await fs.readdir(temp);
-      for (const line of missing) {
-        const audio = made.find((f) => f === `${line.id}.mp3` || f === `${line.id}.wav`);
-        if (!audio) throw new Error(`No audio was produced for scene "${line.id}"`);
-        await fs.rename(path.join(temp, audio), path.join(cache, `${line.hash}${path.extname(audio)}`));
-        // Written last: its presence marks a complete recording.
-        await fs.rename(path.join(temp, `${line.id}.json`), path.join(cache, `${line.hash}.json`));
-      }
+      // Each line is kept as soon as it is made, so a later failure never pays for it twice.
+      await voice.speak(missing, temp, async ({id}) => {
+        const {hash} = missing.find((l) => l.id === id)!;
+        const audio = path.join(temp, `${id}.${voice.extension}`), timing = path.join(temp, `${id}.json`);
+        const made = await load(id, audio, timing, false);
+        const file = await cache.add(`${hash}.${voice.extension}`, audio);
+        await cache.add(`${hash}.json`, timing);
+        speech[id] = {...made, file};
+      }, signal);
     } finally {
       await fs.rm(temp, {recursive: true, force: true});
     }
   }
-  const files = await fs.readdir(cache);
-  const speech: Record<string, Narration> = {};
-  for (const line of lines) {
-    const file = path.join(cache, files.find((f) => f.startsWith(line.hash) && !f.endsWith('.json'))!);
-    const samples = await samplesOf(file);
-    if (!samples.some((s) => Math.abs(s) > 1000)) throw new Error(`The audio for scene "${line.id}" is silent`);
-    speech[line.id] = {file, duration: samples.length / RATE, alignment: JSON.parse(await fs.readFile(path.join(cache, `${line.hash}.json`), 'utf8')), reused: !missing.includes(line)};
-  }
+  const silent = lines.find((l) => !speech[l.id]);
+  if (silent) throw new Error(`No audio was produced for scene "${silent.id}"`);
   return {speech, voiceKey: voice.key};
 }
 

@@ -5,7 +5,9 @@ import {auth} from './auth';
 export type SignedIn = {id: string; email: string; name: string};
 
 export async function currentUser(): Promise<SignedIn | null> {
-  const session = await auth().api.getSession({headers: await headers()});
+  // Asked for first, so that `next build` sees a page that needs a visitor and leaves it for later.
+  const sent = await headers();
+  const session = await auth().api.getSession({headers: sent});
   return session ? {id: session.user.id, email: session.user.email, name: session.user.name} : null;
 }
 

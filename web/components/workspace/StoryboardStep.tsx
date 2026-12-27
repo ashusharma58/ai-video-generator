@@ -28,7 +28,7 @@ export function StoryboardStep() {
   );
 }
 
-function ProblemCard({problem, hasStoryboard}: {problem: NonNullable<ProjectView['problem']>; hasStoryboard: boolean}) {
+export function ProblemCard({problem, hasStoryboard}: {problem: NonNullable<ProjectView['problem']>; hasStoryboard: boolean}) {
   const {view, act, editProject} = useWorkspace();
   const router = useRouter();
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ function ProblemCard({problem, hasStoryboard}: {problem: NonNullable<ProjectView
   return (
     <div role="alert" className={`banner ${['needs-focus', 'question', 'unsupported'].includes(problem.code) ? 'note' : 'bad'}`}>
       {problem.request && <p className="small">You asked: “{problem.request}”</p>}
-      <p>{problem.message}{hasStoryboard && ' The storyboard below has not changed.'}</p>
+      <p>{problem.message}{hasStoryboard && ' Your storyboard has not changed.'}</p>
       <Suggestions ideas={problem.ideas ?? []} onUse={(idea) => { editProject({idea: {topic: ideaText(idea)}}); router.push(`/projects/${view.id}/idea`); }} />
       {error && <p className="error-text">{error}</p>}
       {canRetry && <button type="button" className="secondary" disabled={busy} onClick={async () => {
@@ -77,7 +77,8 @@ function Review({active}: {active: VersionView}) {
   const locked = approved || Boolean(view.pending);
   const broken = Object.keys(invalid).length > 0;
   const ideaMoved = (['topic', 'audience', 'notes'] as const).some((k) => view.idea[k] !== active.input[k]);
-  const why = broken ? 'Fix the scene marked in red first.' : view.pending ? 'Wait for the change to finish first.' : !lengthVerdict(total).ok ? 'Bring the length into range first.' : '';
+  const why = broken ? 'Fix the scene marked in red first.' : view.pending ? 'Wait for the change to finish first.' : !lengthVerdict(total).ok ? 'Bring the length into range first.'
+    : view.job?.active ? `The video of version ${view.job.versionNumber} is still being made. You can approve this when it finishes.` : '';
 
   /** Saves first, then acts on exactly what was saved. */
   async function run(work: (saved: VersionView) => Promise<unknown>) {
@@ -96,7 +97,7 @@ function Review({active}: {active: VersionView}) {
   return (
     <>
       {board.provenance.script === 'stand-in' && (
-        <p className="banner note"><strong>Stand-in script.</strong> The AI writer is not connected yet, so this is {board.learningObjective.startsWith('Placeholder.') ? 'placeholder text, not a lesson about your topic' : 'a prepared sample, not written from your idea'}. Editing, versions and approval all work.</p>
+        <p className="banner note"><strong>Stand-in script.</strong> The AI writer is not connected yet, so this is {board.learningObjective.startsWith('Placeholder.') ? 'placeholder text, not a lesson about your topic' : 'a prepared sample, not written from your idea'}. You can edit it, approve it and make a video from it.</p>
       )}
       {active.notices.map((n) => <p key={n} className="banner note">{n}</p>)}
       {ideaMoved && !view.pending && <p className="banner note">Your idea has changed since this was written. <Link href={`/projects/${view.id}/idea`}>Write a new storyboard from it</Link></p>}
@@ -111,12 +112,13 @@ function Review({active}: {active: VersionView}) {
           {approved ? (
             <>
               <p className="good-text"><strong>Approved</strong></p>
+              <Link className="button primary" href={`/projects/${view.id}/video`}>Go to the video</Link>
               <button type="button" className="secondary" disabled={busy || Boolean(view.pending)} onClick={() => run(() => act('/storyboard/copy', {versionId: active.id}))}>Edit as a new version</button>
               {view.voice !== board.voice && <p className="small">You have since chosen {voiceLabel(view.voice)}. A new version will use it.</p>}
             </>
           ) : (
             <>
-              <button type="button" className="primary" disabled={busy || Boolean(why)} aria-describedby={why ? 'why-not' : undefined} onClick={approve}>Approve storyboard</button>
+              <button type="button" className="primary" disabled={busy || Boolean(why)} aria-describedby={why ? 'why-not' : undefined} onClick={approve}>Approve and make video</button>
               {why && <p id="why-not" className="small">{why}</p>}
             </>
           )}

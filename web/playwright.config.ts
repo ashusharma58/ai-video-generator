@@ -3,7 +3,8 @@ import {defineConfig} from '@playwright/test';
 // Uses its own database and ports. Run `npm run build` first.
 export const env = {
   DB_PORT: '27117', DB_DIR: '.data/e2e', MONGODB_URI: 'mongodb://127.0.0.1:27117/e2e?replicaSet=rs0',
-  BETTER_AUTH_URL: 'http://localhost:3100', BETTER_AUTH_SECRET: 'only-for-local-browser-tests-0000000000', GEMINI_API_KEY: '',
+  BETTER_AUTH_URL: 'http://localhost:3100', BETTER_AUTH_SECRET: 'only-for-local-browser-tests-0000000000', GEMINI_API_KEY: '', ELEVENLABS_API_KEY: '', ELEVENLABS_VOICE_FEMALE: '', ELEVENLABS_VOICE_MALE: '',
+  R2_ENDPOINT: '', R2_BUCKET: '', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', MEDIA_DIR: '.data/e2e-media',
 };
 export default defineConfig({
   testDir: 'e2e', workers: 1, timeout: 60_000, reporter: 'list',

@@ -101,11 +101,16 @@ export function layoutTimeline(board: Storyboard, speech: Record<string, SceneSp
   return {frames: cursor, speechOffsets, scenes};
 }
 
+/** The recorded narration makes the video too short or too long, so its words have to change. */
+export class LengthError extends Error {
+  constructor(readonly seconds: number) {
+    super(`The video would be ${seconds.toFixed(1)}s, outside 60–90s. Edit the narration and approve it again.`);
+  }
+}
+
 export function buildTimeline(board: Storyboard, speech: Record<string, SceneSpeech>): Timeline {
   const timeline = layoutTimeline(board, speech);
   const seconds = timeline.frames / FPS;
-  if (seconds < 60 || seconds > 90) {
-    throw new Error(`The video would be ${seconds.toFixed(1)}s, outside 60–90s. Edit the narration and approve it again.`);
-  }
+  if (seconds < 60 || seconds > 90) throw new LengthError(seconds);
   return timeline;
 }
