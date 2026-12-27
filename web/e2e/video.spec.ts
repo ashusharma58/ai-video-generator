@@ -97,7 +97,7 @@ test('an approved storyboard becomes a video that plays, downloads and can be ch
   await expect(page.getByRole('button', {name: 'Stop Indian English, male'})).toBeVisible();
   await expect.poll(() => page.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0.3);
   await page.getByRole('button', {name: 'Stop Indian English, male'}).click();
-  await page.getByLabel('Indian English, male').check();
+  await page.getByRole('radio', {name: 'Indian English, male'}).check();
   await shot(page, 'video-tools');
   await page.setViewportSize({width: 390, height: 844});
   await shot(page, 'phone-video');
@@ -115,7 +115,7 @@ test('an approved storyboard becomes a video that plays, downloads and can be ch
   // Another narrator says the same approved words in a new video.
   await page.goto(address);
   await page.getByText('Change the narrator').click();
-  await page.getByLabel('Indian English, male').check();
+  await page.getByRole('radio', {name: 'Indian English, male'}).check();
   await page.getByRole('button', {name: 'Make it with Indian English, male'}).click();
   await expect(page.getByRole('heading', {name: /Making the video of version 3|Waiting to start/})).toBeVisible();
   await expect(page.getByText(/Version 3\. Indian English, male/)).toBeVisible({timeout: 8 * 60_000});

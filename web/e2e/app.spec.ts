@@ -67,7 +67,7 @@ test('an idea becomes an approved storyboard', async () => {
   await page.getByLabel('Message').fill('I teach maths');
   await page.getByRole('button', {name: 'Suggest topics'}).click();
   await expect(page.getByText('not a reply to your message')).toBeVisible();
-  await page.getByLabel('Indian English, male').check();
+  await page.getByRole('radio', {name: 'Indian English, male'}).check();
   await saved(page);
   await shot(page, 'idea');
   await page.getByRole('button', {name: 'Create storyboard'}).click();
