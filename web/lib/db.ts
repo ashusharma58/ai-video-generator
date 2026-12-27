@@ -1,5 +1,5 @@
 import {MongoClient, type ClientSession, type Db} from 'mongodb';
-import type {AssetDoc, MessageDoc, PreferenceDoc, ProjectDoc, VersionDoc, VideoDoc, VideoJobDoc, WorkerDoc} from './records';
+import type {AssetDoc, ConnectionDoc, ConnectStateDoc, DeletionDoc, MessageDoc, PostDoc, PreferenceDoc, ProjectDoc, VersionDoc, VideoDoc, VideoJobDoc, WorkerDoc} from './records';
 
 type Handle = {client: MongoClient; db: Db; ready?: Promise<unknown>};
 // Next reloads modules in development; keep one connection pool per process.
@@ -28,6 +28,12 @@ export const collections = () => {
     videos: db.collection<VideoDoc>('videos'),
     assets: db.collection<AssetDoc>('assets'),
     workers: db.collection<WorkerDoc>('videoWorkers'),
+    posts: db.collection<PostDoc>('instagramPosts'),
+    connections: db.collection<ConnectionDoc>('instagramConnections'),
+    connectStates: db.collection<ConnectStateDoc>('instagramConnectStates'),
+    deletions: db.collection<DeletionDoc>('instagramDeletions'),
+    /** Signs of life from whatever sends posts. */
+    publishers: db.collection<WorkerDoc>('publishers'),
     preferences: db.collection<PreferenceDoc>('preferences'),
     /** Approved emails, lower case. Only the operator command writes here. */
     access: db.collection<AccessDoc>('approvedEmails'),
@@ -38,7 +44,7 @@ export const collections = () => {
 export function ready(): Promise<unknown> {
   const h = handle();
   h.ready ??= (async () => {
-    const {projects, versions, messages, jobs, videos, assets, workers} = collections();
+    const {projects, versions, messages, jobs, videos, assets, workers, posts, connections, connectStates, publishers} = collections();
     await Promise.all([
       projects.createIndex({ownerId: 1, updatedAt: -1, _id: -1}),
       versions.createIndex({projectId: 1, createdAt: -1}),
@@ -54,6 +60,16 @@ export function ready(): Promise<unknown> {
       videos.createIndex({projectId: 1, createdAt: -1}),
       assets.createIndex({projectId: 1}),
       assets.createIndex({doomed: 1}, {partialFilterExpression: {doomed: true}}),
+      // One undecided or unfinished post per project, and one post per click.
+      posts.createIndex({projectId: 1}, {name: 'oneLive', unique: true, partialFilterExpression: {live: true}}),
+      posts.createIndex({ownerId: 1, requestId: 1}, {unique: true}),
+      posts.createIndex({projectId: 1, createdAt: -1}),
+      posts.createIndex({live: 1, notBefore: 1}),
+      // An Instagram account belongs to one person here.
+      connections.createIndex({userId: 1}, {name: 'oneOwner', unique: true}),
+      connections.createIndex({renewAfter: 1}),
+      connectStates.createIndex({expiresAt: 1}, {expireAfterSeconds: 0}),
+      publishers.createIndex({seenAt: 1}, {expireAfterSeconds: 3600}),
       workers.createIndex({seenAt: 1}, {expireAfterSeconds: 3600}),
     ]);
   })().catch((error) => { h.ready = undefined; throw error; });

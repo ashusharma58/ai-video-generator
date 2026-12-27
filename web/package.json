@@ -7,6 +7,8 @@
     "access": "node --env-file-if-exists=.env.local --import tsx scripts/access.ts",
     "voice": "node --import tsx scripts/setup-voice.ts",
     "worker": "node --env-file-if-exists=.env.local --import tsx worker/index.ts",
+    "publisher": "node --env-file-if-exists=.env.local --import tsx worker/publish-only.ts",
+    "practice:instagram": "node --import tsx scripts/practice-instagram.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

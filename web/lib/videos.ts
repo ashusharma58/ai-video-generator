@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {ClientSession} from 'mongodb';
 import {collections, tx} from './db';
 import {conflict, notFound, Problematic} from './http';
+import {settlePosting} from './instagram/posting';
 import type {JobProblem, JobView, ProjectDoc, VideoDoc, VideoJobDoc, VideoView} from './records';
 import {settledStage} from './stage';
 
@@ -76,7 +77,7 @@ export async function reapJobs(scope: {ownerId?: string; projectId?: string} = {
 
 const videoView = (v: VideoDoc): VideoView => ({
   id: v._id, versionId: v.versionId, versionNumber: v.versionNumber, bytes: v.bytes, seconds: v.seconds, voice: v.voice, scenes: v.scenes,
-  missing: v.missing, createdAt: v.createdAt.toISOString(), standInVoice: v.voiceSource === 'stand-in', standInScript: v.script.script === 'stand-in',
+  missing: v.missing, approved: Boolean(v.approvedAt), createdAt: v.createdAt.toISOString(), standInVoice: v.voiceSource === 'stand-in', standInScript: v.script.script === 'stand-in',
 });
 
 export async function jobAndVideos(ownerId: string, projectId: string): Promise<{job: JobView | null; videos: VideoView[]}> {
@@ -110,5 +111,6 @@ export async function markMissing(video: VideoDoc) {
     const {videos, projects} = collections();
     const {modifiedCount} = await videos.updateOne({_id: video._id, missing: false}, {$set: {missing: true}}, {session});
     if (modifiedCount) await projects.updateOne({_id: video.projectId}, {$set: {stage: await settledStage(video.projectId, session)}}, {session});
+    if (modifiedCount) await settlePosting(video.projectId, session);
   });
 }

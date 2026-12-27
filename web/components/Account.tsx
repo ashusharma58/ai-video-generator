@@ -2,13 +2,14 @@
 import {useState, type FormEvent} from 'react';
 import {api, messageOf} from '@/lib/client/api';
 import {authClient} from '@/lib/client/auth';
-import type {Voice} from '@/lib/records';
+import type {InstagramView, Voice} from '@/lib/records';
+import {InstagramAccount} from './Instagram';
 import {VoiceChoice} from './VoiceChoice';
 
 type Note = {ok: boolean; text: string} | null;
 const Result = ({note}: {note: Note}) => note && <p role={note.ok ? 'status' : 'alert'} className={note.ok ? 'good-text' : 'error-text'}>{note.text}</p>;
 
-export function Account({email, voice: initial}: {email: string; voice: Voice}) {
+export function Account({email, voice: initial, instagram, waitingPosts}: {email: string; voice: Voice; instagram: InstagramView; waitingPosts: number}) {
   const [voice, setVoice] = useState(initial), [voiceNote, setVoiceNote] = useState<Note>(null), [note, setNote] = useState<Note>(null), [busy, setBusy] = useState(false);
   async function choose(next: Voice) {
     const before = voice;
@@ -32,6 +33,7 @@ export function Account({email, voice: initial}: {email: string; voice: Voice}) 
       <h1>Account</h1>
       <p className="muted">Signed in as {email}</p>
       <section><h2>New videos</h2><VoiceChoice value={voice} onChange={choose} /><Result note={voiceNote} /></section>
+      <InstagramAccount initial={instagram} waitingPosts={waitingPosts} />
       <section>
         <h2>Password</h2>
         <form onSubmit={change}>

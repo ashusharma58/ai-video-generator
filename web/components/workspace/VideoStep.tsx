@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
+import {useRouter} from 'next/navigation';
 import {useRef, useState, type FormEvent, type RefObject} from 'react';
-import {messageOf} from '@/lib/client/api';
+import {ApiError, messageOf} from '@/lib/client/api';
 import {JOB_STAGES, LIMITS, videoFile, voiceLabel, type JobStage, type JobView, type VideoView} from '@/lib/records';
 import {Ago} from '../Ago';
 import {ProblemCard} from './StoryboardStep';
@@ -114,7 +115,7 @@ function Finished({video, isNewest, canAsk, onChoose}: {video: VideoView; isNewe
         <h2 className="title">{isNewest ? 'Your video is ready' : `Video of version ${video.versionNumber}`}</h2>
         <p className="muted">{clock(video.seconds)} long. Version {video.versionNumber}. {voiceLabel(video.voice)}, AI-generated narration. {(video.bytes / 1e6).toFixed(1)} MB. Made <Ago iso={video.createdAt} />.</p>
         {standIns && <p className="banner note"><strong>Draft with a stand-in {standIns}.</strong> The video says so on screen too. Treat it as a test, not something to post.</p>}
-        {!video.missing && <a className="button primary" href={videoFile(view.id, video.id, true)}>Download MP4</a>}
+        {!video.missing && <div className="actions"><ToPublish video={video} /><a className="button secondary" href={videoFile(view.id, video.id, true)}>Download MP4</a></div>}
         <details>
           <summary>Jump to a scene</summary>
           <ol className="jumps">{video.scenes.map((s, i) => (
@@ -136,6 +137,25 @@ function Finished({video, isNewest, canAsk, onChoose}: {video: VideoView; isNewe
         )}
       </div>
     </div>
+  );
+}
+
+/** Approves this exact video, which is what allows it to be posted. */
+function ToPublish({video}: {video: VideoView}) {
+  const {view, act, flush} = useWorkspace(), router = useRouter();
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  return (
+    <>
+      <button type="button" className="primary" disabled={busy} onClick={async () => {
+        setBusy(true); setError('');
+        try {
+          if (!await flush()) throw new ApiError(0, 'unsaved', 'Some text is not saved yet. Try again once it is.');
+          if (view.publishing.approvedVideoId !== video.id) await act('/video/approve', {videoId: video.id});
+          router.push(`/projects/${view.id}/publish`);
+        } catch (e) { setError(messageOf(e)); setBusy(false); }
+      }}>{view.publishing.approvedVideoId === video.id ? 'Continue to publish' : 'Approve and continue to publish'}</button>
+      {error && <p role="alert" className="error-text">{error}</p>}
+    </>
   );
 }
 

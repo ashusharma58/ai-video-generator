@@ -2,8 +2,9 @@ import {randomUUID} from 'node:crypto';
 import type {ClientSession, Filter} from 'mongodb';
 import {collections, ready, tx} from './db';
 import {conflict, notFound, Problematic} from './http';
-import type {Idea, MessageView, PreferenceDoc, ProjectCard, ProjectDoc, ProjectView, Stage, VersionDoc, VersionView, Voice} from './records';
+import type {CardPost, Idea, MessageView, PostDoc, ProjectCard, ProjectDoc, ProjectView, Stage, VersionDoc, VersionView, Voice} from './records';
 import {sweepAssets} from './assets';
+import {endPostsOf, publishingView} from './posts';
 import {jobAndVideos, reapJobs} from './videos';
 import {hasGemini, writer} from './writer';
 
@@ -17,9 +18,9 @@ export const now = () => new Date();
 export async function preferredVoice(ownerId: string): Promise<Voice> {
   return (await collections().preferences.findOne({_id: ownerId}))?.voice ?? 'indian-english-female';
 }
-export async function savePreferredVoice(ownerId: string, voice: Voice, session?: ClientSession): Promise<PreferenceDoc> {
+export async function savePreferredVoice(ownerId: string, voice: Voice, session?: ClientSession): Promise<{voice: Voice}> {
   await collections().preferences.updateOne({_id: ownerId}, {$set: {voice}}, {upsert: true, session});
-  return {_id: ownerId, voice};
+  return {voice};
 }
 
 export async function createProject(ownerId: string): Promise<{id: string}> {
@@ -47,32 +48,44 @@ export async function recoverStale(scope: {ownerId: string; projectId?: string})
 }
 
 export const FILTERS = {
-  all: undefined, drafts: ['idea', 'writing', 'review'], making: ['making'], ready: 'video', attention: ['attention'],
-} satisfies Record<string, Stage[] | 'video' | undefined>;
+  all: undefined, drafts: ['idea', 'writing', 'review'], making: ['making'], ready: 'video', scheduled: 'scheduled', published: 'published', attention: 'attention',
+} satisfies Record<string, Stage[] | 'video' | 'scheduled' | 'published' | 'attention' | undefined>;
 export type FilterName = keyof typeof FILTERS;
 
 export async function listProjects(ownerId: string, filter: FilterName, cursor?: string): Promise<{cards: ProjectCard[]; next: string | null}> {
   await ready();
   await Promise.all([recoverStale({ownerId}), reapJobs({ownerId})]);
   const query: Filter<ProjectDoc> = {ownerId};
-  const stages = FILTERS[filter];
-  if (stages === 'video') query.latestVideoId = {$type: 'string'};
-  else if (stages) query.stage = {$in: stages};
+  const wanted = FILTERS[filter], and: Filter<ProjectDoc>[] = [];
+  if (wanted === 'video') query.latestVideoId = {$type: 'string'};
+  else if (wanted === 'scheduled') query.posting = {$in: ['scheduled', 'posting']};
+  else if (wanted === 'published') query.publishedAt = {$type: 'date'};
+  else if (wanted === 'attention') and.push({$or: [{stage: 'attention'}, {posting: 'attention'}]});
+  else if (wanted) query.stage = {$in: wanted};
   if (cursor) {
     const [at, id] = cursor.split('_'), date = new Date(Number(at));
     if (!id || Number.isNaN(date.getTime())) throw new Problematic(400, 'invalid', 'That page does not exist.');
-    query.$or = [{updatedAt: {$lt: date}}, {updatedAt: date, _id: {$lt: id}}];
+    and.push({$or: [{updatedAt: {$lt: date}}, {updatedAt: date, _id: {$lt: id}}]});
   }
+  if (and.length) query.$and = and;
   const found = await collections().projects.find(query).sort({updatedAt: -1, _id: -1}).limit(PAGE + 1).toArray();
   const page = found.slice(0, PAGE), last = page.at(-1);
   const covers = await collections().versions
     .find({ownerId, _id: {$in: page.flatMap((p) => p.activeVersionId ?? [])}}).project<Pick<VersionDoc, '_id' | 'board'>>({board: 1}).toArray();
   const boards = new Map(covers.map((v) => [v._id, v.board]));
+  const posts = await collections().posts.find({ownerId, projectId: {$in: page.flatMap((p) => (p.posting ? p._id : []))}, $or: [{live: true}, {state: 'published'}]})
+    .project<Pick<PostDoc, 'projectId' | 'live' | 'dueAt' | 'timezone' | 'destination' | 'publishedAt'>>({projectId: 1, live: 1, dueAt: 1, timezone: 1, destination: 1, publishedAt: 1}).sort({live: 1, publishedAt: 1}).toArray();
+  // The live one, or else the last to go out, comes last and wins.
+  const latest = new Map(posts.map((p) => [p.projectId, p]));
+  const cardPost = (p: ProjectDoc): CardPost | null => {
+    const post = p.posting && latest.get(p._id);
+    return post ? {posting: p.posting!, dueAt: post.live ? post.dueAt.toISOString() : null, timezone: post.timezone, username: post.destination.username, practice: post.destination.practice} : null;
+  };
   return {
     cards: page.map((p) => {
       const board = p.activeVersionId ? boards.get(p.activeVersionId) : null;
       return {id: p._id, title: p.title, topic: p.idea.topic.slice(0, 160), stage: p.stage, updatedAt: p.updatedAt.toISOString(),
-        cover: board ? {...board, scenes: board.scenes.slice(0, 1)} : null, videoId: p.latestVideoId ?? null};
+        cover: board ? {...board, scenes: board.scenes.slice(0, 1)} : null, videoId: p.latestVideoId ?? null, post: cardPost(p)};
     }),
     next: found.length > PAGE && last ? `${last.updatedAt.getTime()}_${last._id}` : null,
   };
@@ -96,10 +109,11 @@ export async function projectView(ownerId: string, id: string): Promise<ProjectV
   await Promise.all([recoverStale({ownerId, projectId: id}), reapJobs({ownerId, projectId: id})]);
   const {versions} = collections();
   // One read of the versions, newest first. Boards other than the active one are left behind.
-  const [project, log, made] = await Promise.all([
+  const [project, log, made, publishing] = await Promise.all([
     ownedProject(ownerId, id),
     versions.find({ownerId, projectId: id}).project<Omit<VersionDoc, 'board'>>({board: 0}).sort({createdAt: -1}).limit(100).toArray(),
     jobAndVideos(ownerId, id),
+    publishingView(ownerId, id),
   ]);
   const active = project.activeVersionId ? await versions.findOne({_id: project.activeVersionId, ownerId}) : null;
   const pending = log.find((v) => v.state === 'planning');
@@ -114,6 +128,7 @@ export async function projectView(ownerId: string, id: string): Promise<ProjectV
       createdAt: v.createdAt.toISOString(), approvedAt: v.approvedAt?.toISOString() ?? null,
     })),
     ...made,
+    publishing,
     standInWriter: !hasGemini(),
   };
 }
@@ -147,6 +162,7 @@ export async function deleteProject(ownerId: string, id: string) {
     const {projects, versions, messages, jobs, videos, assets} = collections();
     const {deletedCount} = await projects.deleteOne({_id: id, ownerId}, {session});
     if (!deletedCount) throw notFound();
+    await endPostsOf(id, session);
     // Writing that is still running finds nothing to save its result to, and stops.
     await versions.deleteMany({projectId: id, ownerId}, {session});
     await messages.deleteMany({projectId: id, ownerId}, {session});

@@ -13,6 +13,7 @@ export type ProjectEdit = {title?: string; voice?: Voice; idea?: Partial<Idea>};
 export type BoardEdit = Record<string, string>;
 type Context = {
   view: ProjectView;
+  userId: string;
   /** The server's values with this tab's unsaved typing on top. */
   idea: Idea; voice: Voice; narration: BoardEdit;
   /** Text too short or too long to save, by scene. */
@@ -24,6 +25,8 @@ type Context = {
   act: (path: string, body?: unknown) => Promise<ProjectView>;
   /** The newest copy, for use right after a save, before the screen has redrawn. */
   current: () => ProjectView;
+  /** Looks for news from the server. */
+  refresh: () => Promise<void>;
   saveState: SaveState;
 };
 const WorkspaceContext = createContext<Context | null>(null);
@@ -153,9 +156,18 @@ export function Workspace({initial, user, children}: {initial: ProjectView; user
     return () => clearInterval(timer);
   }, [makingId, refresh]);
 
+  // A post moves by itself: quickly once it has started, and at its time when it is scheduled.
+  const post = view.publishing.posts.find((p) => p.live);
+  const postPace = !post || post.state === 'attention' ? null : post.state === 'scheduled' ? 20_000 : 3_000;
+  useEffect(() => {
+    if (!postPace) return;
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, postPace);
+    return () => clearInterval(timer);
+  }, [postPace, refresh]);
+
   const state = URGENCY[Math.max(URGENCY.indexOf(states.project), URGENCY.indexOf(states.board))];
   const context = useMemo<Context>(() => ({
-    view, saveState: state, invalid,
+    view, userId: user.id, refresh, saveState: state, invalid,
     idea: {...view.idea, ...projectEdit?.idea}, voice: projectEdit?.voice ?? view.voice, narration: boardEdit ?? {},
     setInvalid: (id, text) => setInvalidMap(({[id]: _, ...rest}) => (text === null ? rest : {...rest, [id]: text})),
     editProject: (edit) => project.queue(edit),
@@ -168,7 +180,7 @@ export function Workspace({initial, user, children}: {initial: ProjectView; user
       show(turn, next);
       return next;
     },
-  }), [view, state, invalid, projectEdit, boardEdit, project, board, path, show]);
+  }), [view, state, invalid, projectEdit, boardEdit, project, board, path, show, refresh, user.id]);
 
   async function decide(mine: boolean) {
     const turn = ++live.current.started;
@@ -227,7 +239,7 @@ function Steps({view, onLeave}: {view: ProjectView; onLeave: () => void}) {
   const pathname = usePathname();
   const steps = [
     {slug: 'idea', label: 'Idea', open: true}, {slug: 'storyboard', label: 'Storyboard', open: Boolean(view.active ?? view.pending ?? view.problem)},
-    {slug: 'video', label: 'Video', open: Boolean(view.approvedVersionId)}, {slug: 'publish', label: 'Publish', open: false},
+    {slug: 'video', label: 'Video', open: Boolean(view.approvedVersionId)}, {slug: 'publish', label: 'Publish', open: Boolean(view.publishing.approvedVideoId ?? view.publishing.posts.length)},
   ];
   return (
     <nav aria-label="Steps" className="steps">

@@ -1,5 +1,5 @@
 /**
- * Makes approved storyboards into videos. Run it beside the app with `npm run worker`.
+ * Makes approved storyboards into videos, and sends Instagram posts. Run it beside the app with `npm run worker`.
  * Jobs live in the database, so it can be stopped, restarted or run more than once at any time.
  */
 import {execFile} from 'node:child_process';
@@ -17,6 +17,7 @@ import {beat, claimJob, confirmCancel, failJob, finishJob, releaseJob} from '../
 import {reapJobs} from '../lib/videos';
 import {makeVideo} from './make';
 import {diagnose} from './problems';
+import {publishLoop} from './publisher';
 
 const exec = promisify(execFile);
 const LOOK_EVERY_MS = 2_000, BEAT_MS = 10_000, TIDY_MS = 30_000;
@@ -76,6 +77,7 @@ async function main() {
   const alive = setInterval(seen, BEAT_MS);
   for (const name of ['SIGINT', 'SIGTERM'] as const) process.once(name, () => closing.abort());
   console.log(`Ready to make videos with ${source === 'elevenlabs' ? 'ElevenLabs' : 'the stand-in voice'}. Press Ctrl+C to stop.`);
+  const publishing = publishLoop(closing.signal);
 
   let tidied = 0;
   while (!closing.signal.aborted) {
@@ -88,6 +90,7 @@ async function main() {
     }
     await wait(LOOK_EVERY_MS, undefined, {signal: closing.signal}).catch(() => {});
   }
+  await publishing;
   clearInterval(alive);
   await collections().workers.deleteOne({_id: workerId});
 }
