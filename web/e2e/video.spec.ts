@@ -89,6 +89,16 @@ test('an approved storyboard becomes a video that plays, downloads and can be ch
   await expect(page.getByRole('heading', {name: 'All videos'})).toBeVisible({timeout: 4 * 60_000});
   await expect(page.getByText('Showing now')).toBeVisible();
   await shot(page, 'video-revised');
+
+  // The samples were recorded by the worker, and one really plays.
+  await page.getByText('Change the narrator').click();
+  await expect(page.getByRole('button', {name: 'This is the narrator now'})).toBeDisabled();
+  await page.getByRole('button', {name: 'Listen to Indian English, male'}).click();
+  await expect(page.getByRole('button', {name: 'Stop Indian English, male'})).toBeVisible();
+  await expect.poll(() => page.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0.3);
+  await page.getByRole('button', {name: 'Stop Indian English, male'}).click();
+  await page.getByRole('radio', {name: 'Indian English, male'}).check();
+  await shot(page, 'video-tools');
   await page.setViewportSize({width: 390, height: 844});
   await shot(page, 'phone-video');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -101,6 +111,23 @@ test('an approved storyboard becomes a video that plays, downloads and can be ch
   expect(again.suggestedFilename()).toMatch(/-v2\.mp4$/);
   await page.waitForTimeout(800);
   await shot(page, 'dashboard-ready');
+
+  // Another narrator says the same approved words in a new video.
+  await page.goto(address);
+  await page.getByText('Change the narrator').click();
+  await page.getByRole('radio', {name: 'Indian English, male'}).check();
+  await page.getByRole('button', {name: 'Make it with Indian English, male'}).click();
+  await expect(page.getByRole('heading', {name: /Making the video of version 3|Waiting to start/})).toBeVisible();
+  await expect(page.getByText(/Version 3\. Indian English, male/)).toBeVisible({timeout: 8 * 60_000});
+
+  // A caption fix records nothing again and goes straight to a new video.
+  await page.getByText('Fix a spelling or pronunciation').click();
+  await page.getByLabel(/^Scene/).selectOption({index: 1});
+  await page.getByLabel(/^Word/).selectOption('UPI');
+  await page.getByLabel('Show it in captions as').fill('U.P.I.');
+  await page.getByRole('button', {name: 'Fix this word'}).click();
+  await expect(page.getByText(/Version 4\. Indian English, male/)).toBeVisible({timeout: 4 * 60_000});
+  await shot(page, 'video-four');
 
   // Signed out, the same address gives nothing.
   const stranger = await browser.newContext();

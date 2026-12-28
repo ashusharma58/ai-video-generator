@@ -6,7 +6,7 @@ import {buildTimeline} from '../timeline';
 import {folderCache} from './cache';
 import {checkOutput} from './check';
 import {footnote} from './footnote';
-import {interpretRevision, planStoryboard} from './plan';
+import {interpretRevision, planStoryboard, type Question} from './plan';
 import {openStudio, renderVideo} from './render';
 import {applyRevision, type Revision} from './revise';
 import {narrate, writeTrack, type VoiceSource} from './voice';
@@ -87,8 +87,9 @@ async function main() {
   switch (command) {
     case 'plan': {
       const id = need('id');
-      const board = await planStoryboard(id, need('topic'), args.notes ? await fs.readFile(args.notes, 'utf8') : '', narrator ?? 'indian-english-female');
+      const {board, concerns} = await planStoryboard(id, need('topic'), args.notes ? await fs.readFile(args.notes, 'utf8') : '', narrator ?? 'indian-english-female');
       await writeJson(`storyboards/${id}.json`, board);
+      for (const concern of concerns) console.log(`To check: ${concern}`);
       return console.log(`Read storyboards/${id}.json and check its facts before running make.`);
     }
     case 'stills':
@@ -102,7 +103,8 @@ async function main() {
       const from = path.join('runs', need('from'));
       const board = parseStoryboard(await readJson(path.join(from, 'storyboard.json')));
       const previous = await readJson(path.join(from, 'report.json'));
-      const revision: Revision = args.revision ? await readJson(args.revision) : await interpretRevision(board, need('scene'), need('request'));
+      const revision: Revision | Question = args.revision ? await readJson(args.revision) : await interpretRevision(board, need('scene'), need('request'));
+      if ('question' in revision) throw new Error(`Ask again with more detail. ${revision.question}`);
       const result = applyRevision(board, revision);
       if (result.needsStoryApproval && !args['approve-story']) throw new Error(`This changes what is spoken. Review it, then add --approve-story:\n${JSON.stringify(revision.set, null, 2)}`);
       return make(result.board, need('out'), voiceSource(previous.voice), {from: args.from, request: revision.request, scene: revision.scene, kinds: result.kinds});

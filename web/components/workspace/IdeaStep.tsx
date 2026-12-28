@@ -6,6 +6,7 @@ import {LIMITS, type IdeaSuggestion, type MessageView} from '@/lib/records';
 import {VoiceChoice} from '../VoiceChoice';
 import {useWorkspace} from './Workspace';
 
+const EXAMPLES = ['Why does the moon change shape?', 'How does a pressure cooker save time?', 'Simple or compound interest?'];
 export const ideaText = (idea: IdeaSuggestion) => `${idea.topic}\nAngle: ${idea.angle}\nTakeaway: ${idea.takeaway}`;
 
 function Count({text, max}: {text: string; max: number}) {
@@ -31,6 +32,7 @@ export function IdeaStep() {
     setReplaced(idea.topic.trim() ? idea.topic : null);
     editProject({idea: {topic: ideaText(suggestion)}});
     topicRef.current?.focus();
+    api('POST', `/api/projects/${view.id}/events`, {name: 'topic.selected'}).catch(() => {});
   }
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -55,6 +57,9 @@ export function IdeaStep() {
             onChange={(e) => type('topic', e.target.value, LIMITS.topic)} />
         </label>
         <p id="topic-help" className="muted small">One question works best. Videos are in English and run 60 to 90 seconds. <Count text={idea.topic} max={LIMITS.topic} /></p>
+        {!idea.topic && (
+          <p className="examples small"><span className="muted">Or try</span> {EXAMPLES.map((topic) => <button key={topic} type="button" className="link" onClick={() => { editProject({idea: {topic}}); topicRef.current?.focus(); }}>{topic}</button>)}</p>
+        )}
         {replaced !== null && <p role="status" className="small">Topic replaced. <button type="button" className="link" onClick={() => { editProject({idea: {topic: replaced}}); setReplaced(null); }}>Undo</button></p>}
         <label>Who is it for? <span className="optional">Optional</span>
           <input value={idea.audience} maxLength={LIMITS.audience} placeholder="For example: Class 8 students" onChange={(e) => type('audience', e.target.value, LIMITS.audience)} />

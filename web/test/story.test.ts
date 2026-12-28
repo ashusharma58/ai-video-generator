@@ -4,7 +4,9 @@ import {parseStoryboard, type Storyboard} from '@video/contract';
 import {describeChange} from '../lib/story/diff';
 import {estimateTimeline, lengthVerdict, secondsOf} from '../lib/story/estimate';
 import {rewriteNarration} from '../lib/story/narration';
-import {noticesFor, refuse, sceneNamedIn} from '../lib/writer/checks';
+import {lengthRequest} from '../lib/story/length';
+import {applyWordFix, sameWord, wordsOf, type WordFix} from '../lib/story/words';
+import {noticesFor, refuse, refuseLength, sceneNamedIn} from '../lib/writer/checks';
 import {standInWriter} from '../lib/writer/stand-in';
 
 const idea = (topic: string, notes = '') => ({topic, audience: '', notes});
@@ -116,4 +118,45 @@ test('scene names in a request are found only when they are clear', async () => 
 test('only clearly wrong lengths stop approval', () => {
   assert.deepEqual([40, 57, 75, 95, 120].map((s) => lengthVerdict(s).ok), [false, true, true, true, false]);
   assert.equal(lengthVerdict(75).message, '');
+});
+
+test('a change to an impossible length is explained, and other numbers pass', () => {
+  for (const request of ['Make it 30 seconds', 'Cut the video down to 45 seconds', 'make this video three minutes long', 'Extend it to 2 minutes', 'Make it a 30 second video']) {
+    assert.match(refuseLength(request)?.message ?? '', /60 to 90 seconds/, request);
+  }
+  for (const request of ['Make it 75 seconds', 'Make it clear that light takes 8 minutes', 'Make it shorter', 'Say that eggs boil in 7 minutes', 'Make it one minute']) {
+    assert.equal(refuseLength(request), null, request);
+  }
+});
+
+test('a length request says which way to go and by how much', async () => {
+  const board = await plan('UPI');
+  assert.match(lengthRequest(board, 100), /too long. Take out about \d+ words/);
+  assert.match(lengthRequest(board, 50), /too short. Add about \d+ words/);
+});
+
+test('another spelling is told apart from another word', () => {
+  for (const [a, b] of [['Anjali', 'Anjalee'], ['maths', 'math'], ['UPI', 'U.P.I.'], ['10000', '10,000'], ['Cafe', 'café']]) assert.ok(sameWord(a, b), `${a} ${b}`);
+  for (const [a, b] of [['debit', 'credit'], ['cooler', 'mango'], ['bank', 'shop'], ['UPI', 'NPCI']]) assert.ok(!sameWord(a, b), `${a} ${b}`);
+});
+
+test('word fixes change captions, speech or both, and only as asked', async () => {
+  const board = await plan('UPI'), {id: sceneId, narration} = board.scenes[1], word = wordsOf(narration).find((w) => w.length > 5)!;
+  const fix = (change: Omit<WordFix, 'sceneId' | 'word'>, on = board) => applyWordFix(on, {sceneId, word, ...change});
+  const after = (result: ReturnType<typeof fix>) => { assert.ok('board' in result, JSON.stringify(result)); return result.board; };
+  const summary = (next: Storyboard) => describeChange(board, next);
+
+  const spelled = after(fix({caption: `${word}h`}));
+  assert.deepEqual([summary(spelled).summary, summary(spelled).story], ['Changed: scene 2 caption spelling.', false]);
+  assert.deepEqual(after(fix({caption: ''}, spelled)), board);
+  assert.equal(summary(after(fix({say: 'something else'}))).story, true);
+
+  assert.deepEqual(fix({caption: 'zzz'}), {refused: 'meaning'});
+  assert.equal(after(fix({caption: 'zzz', meaning: 'caption-only'})).scenes[1].narration, narration);
+  const spoken = after(fix({caption: 'zzz', meaning: 'spoken'})).scenes[1];
+  assert.equal(spoken.narration, narration.replaceAll(word, 'zzz'));
+  assert.deepEqual(spoken.captionSpelling, {});
+
+  assert.deepEqual(applyWordFix(board, {sceneId, word: 'nowhere', say: 'x'}), {refused: 'no-word'});
+  assert.deepEqual(applyWordFix(board, {sceneId: 'ghost', word, say: 'x'}), {refused: 'no-word'});
 });

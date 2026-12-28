@@ -73,6 +73,8 @@ export type JobProblem = {
   message: string;
   /** Whether trying the same version again could work. */
   retry: boolean;
+  /** `length` only: how long the spoken video would be. */
+  seconds?: number;
 };
 export type VideoJobDoc = {
   _id: string; ownerId: string; projectId: string;
@@ -107,6 +109,9 @@ export type VideoDoc = {
 export type AssetDoc = {_id: string; ownerId: string; projectId: string; doomed: boolean; createdAt: Date};
 export type WorkerDoc = {_id: string; seenAt: Date};
 
+/** A short recording of each narrator. It belongs to the app, not to a person. */
+export type VoiceSampleDoc = {_id: Voice; voiceKey: string; voiceSource: VideoDoc['voiceSource']; text: string; file: string; recordedAt: Date};
+
 export type PreferenceDoc = {_id: string; voice: Voice};
 
 // What the browser receives. Owner ids never leave the server.
@@ -116,6 +121,12 @@ export type VersionView = {
   input: Idea; board: Storyboard; rev: number; createdAt: string; approvedAt: string | null;
 };
 export type HistoryEntry = Pick<VersionView, 'id' | 'number' | 'origin' | 'state' | 'request' | 'summary' | 'createdAt' | 'approvedAt'>;
+/** One request about the storyboard or the video, and what came of it. */
+export type TalkEntry = {
+  id: string; request: string | null; sceneId: string | null; number: number | null; createdAt: string;
+  state: 'working' | 'done' | 'question' | 'failed'; reply: string;
+};
+export type VoiceSampleView = {voice: Voice; standIn: boolean; recordedAt: string};
 export type JobView = Pick<VideoJobDoc, 'versionId' | 'versionNumber' | 'state' | 'active' | 'stage' | 'scenesDone' | 'scenesTotal' | 'attempt' | 'problem'> & {
   id: string;
   /** Why nothing is happening yet: every worker is busy, none is running, or a retry is waiting. */
@@ -131,6 +142,8 @@ export type ProjectView = {
   pending: {id: string; origin: VersionDoc['origin']; request: string | null; startedAt: string} | null;
   problem: (Problem & {origin: VersionDoc['origin']; request: string | null}) | null;
   history: HistoryEntry[];
+  /** Requests about the current storyboard, oldest first. */
+  talk: TalkEntry[];
   /** The running video job, or the last one if it did not succeed. */
   job: JobView | null;
   /** Finished videos, newest first. */
@@ -143,3 +156,5 @@ export type ProjectCard = {id: string; title: string; topic: string; stage: Stag
 export const videoFile = (projectId: string, videoId: string, download = false) =>
   `/api/projects/${projectId}/videos/${videoId}/file${download ? '?download' : ''}`;
 export type MessageView = Pick<MessageDoc, 'role' | 'text' | 'ideas' | 'standIn'> & {id: string};
+/** The date changes the address when a sample is recorded again, so an old one is never replayed. */
+export const voiceSampleFile = (voice: Voice, recordedAt: string) => `/api/voices/${voice}/sample?at=${encodeURIComponent(recordedAt)}`;

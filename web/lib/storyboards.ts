@@ -2,16 +2,19 @@ import {randomUUID} from 'node:crypto';
 import type {ClientSession} from 'mongodb';
 import {parseStoryboard, type Storyboard} from '@video/contract';
 import {collections, isDuplicate, ready, tx} from './db';
+import {record} from './events';
 import {conflict, notFound, Problematic} from './http';
-import {checkAllowance, now, ownedProject} from './projects';
-import type {Problem, ProjectDoc, VersionDoc} from './records';
+import {checkAllowance, now, ownedProject, savePreferredVoice} from './projects';
+import {voiceLabel, type Problem, type ProjectDoc, type VersionDoc, type Voice} from './records';
 import {settledStage} from './stage';
 import {describeChange} from './story/diff';
 import {estimateTimeline, lengthVerdict, secondsOf} from './story/estimate';
 import {rewriteNarration} from './story/narration';
+import {conversation} from './story/talk';
+import {applyWordFix, type WordFix} from './story/words';
 import {queueVideo} from './videos';
 import {writer} from './writer';
-import {noticesFor, refuse} from './writer/checks';
+import {noticesFor, refuse, refuseLength} from './writer/checks';
 
 const blank = (project: ProjectDoc, origin: VersionDoc['origin']): VersionDoc => ({
   _id: randomUUID(), ownerId: project.ownerId, projectId: project._id, number: null, parentId: project.activeVersionId,
@@ -28,6 +31,7 @@ async function begin(version: VersionDoc): Promise<string | null> {
       if (!matchedCount) throw notFound();
       await versions.insertOne(version, {session});
     });
+    record(version.origin === 'plan' ? 'storyboard.requested' : 'revision.requested', {ownerId: version.ownerId, projectId: version.projectId, versionId: version._id});
     return version._id;
   } catch (error) {
     if (isDuplicate(error)) return null;
@@ -62,13 +66,15 @@ async function write(version: VersionDoc): Promise<Outcome> {
     if (refused) return {problem: refused};
     const result = await active.plan({boardId: `p-${version.projectId}`, idea: version.input, voice: version.voice});
     if ('problem' in result) return result;
-    return {board: result.board, summary: '', changedScenes: [], notices: noticesFor(version.input), story: true};
+    return {board: result.board, summary: '', changedScenes: [], notices: [...noticesFor(version.input), ...result.concerns ?? []], story: true};
   }
-  const refused = refuse(version.request!);
+  const refused = refuse(version.request!) ?? (version.sceneId ? null : refuseLength(version.request!));
   if (refused) return {problem: refused};
   const source = (await collections().versions.findOne({_id: version.parentId!}))?.board;
   if (!source) return {problem: {code: 'stale', message: 'The storyboard this was about is gone.'}};
-  const result = await active.revise({board: source, request: version.request!, sceneId: version.sceneId});
+  const log = await collections().versions.find({projectId: version.projectId, createdAt: {$lt: version.createdAt}}).project<Omit<VersionDoc, 'board'>>({board: 0}).sort({createdAt: -1}).limit(30).toArray();
+  const earlier = conversation(log).slice(-8).map(({request, reply}) => ({request, reply}));
+  const result = await active.revise({board: source, request: version.request!, sceneId: version.sceneId, earlier});
   if ('problem' in result) return result;
   const change = describeChange(source, result.board);
   if (!change.summary) return {problem: {code: 'question', message: 'That request would not change anything here. Say which scene, and what should be different.'}};
@@ -90,9 +96,9 @@ export async function runJob(versionId: string) {
     outcome = {problem: {code: 'unavailable', message: 'The storyboard could not be written this time. Your work is safe, so try again.'}};
   }
 
-  await tx(async (session) => {
+  const ended = await tx(async (session): Promise<{failed?: Problem['code']; making?: boolean} | null> => {
     const project = await projects.findOne({_id: version.projectId, ownerId: version.ownerId}, {session});
-    if (!project) return;
+    if (!project) return null;
     let result = outcome;
     if ('board' in result && version.origin === 'revision') {
       // Never let an answer about older words replace newer ones.
@@ -103,22 +109,28 @@ export async function runJob(versionId: string) {
       const {modifiedCount} = await versions.updateOne({_id: versionId, state: 'planning'}, {$set: {state: 'failed', problem: result.problem}}, {session});
       const failed = result.problem.code === 'unavailable';
       if (modifiedCount) await projects.updateOne({_id: project._id}, {$set: {stage: failed ? 'attention' : await settledStage(project._id, session), updatedAt: now()}}, {session});
-      return;
+      return modifiedCount ? {failed: result.problem.code} : null;
     }
     // The narrator may have been changed while this was being written.
     const {story, ...content} = result, board = {...content.board, voice: project.voice};
     const {modifiedCount} = await versions.updateOne({_id: versionId, state: 'planning'}, {$set: {
       ...content, board, voice: project.voice, state: 'review-ready', number: project.versionCount + 1, parentId: project.activeVersionId,
     }}, {session});
-    if (!modifiedCount) return;
+    if (!modifiedCount) return null;
     await activate(project, versionId, board.title, session);
     // A change to pictures or caption spelling keeps the approved words, so the video can go ahead.
     const sameVoice = result.board.voice === board.voice;
     if (version.fromVideo && !story && sameVoice && !await collections().jobs.countDocuments({projectId: project._id, active: true}, {session})) {
       await approve(project, versionId, version.rev, session);
       await queueVideo(project, versionId, session);
+      return {making: true};
     }
+    return {};
   });
+  if (!ended) return;
+  const ids = {ownerId: version.ownerId, projectId: version.projectId, versionId}, what = version.origin === 'plan' ? 'storyboard' : 'revision';
+  record(ended.failed ? `${what}.failed` : `${what}.completed`, {...ids, code: ended.failed});
+  if (ended.making) record('video.requested', ids);
 }
 
 async function activate(project: ProjectDoc, versionId: string, title: string, session: ClientSession) {
@@ -140,13 +152,80 @@ export async function copyVersion(ownerId: string, projectId: string, fromId: st
     if (!from?.board) throw notFound();
     if (from._id === project.activeVersionId && from.state === 'review-ready') return;
     await refuseWhileWriting(projectId, session);
-    const copy: VersionDoc = {
-      ...blank(project, 'copy'), state: 'review-ready', number: project.versionCount + 1, input: from.input, notices: from.notices,
-      retimedScenes: from.retimedScenes, board: {...from.board, voice: project.voice}, summary: `Copied from version ${from.number}.`,
-    };
-    await versions.insertOne(copy, {session});
-    await activate(project, copy._id, from.board.title, session);
+    await branch(project, from, {board: {...from.board, voice: project.voice}, summary: `Copied from version ${from.number}.`}, session);
   });
+}
+
+/** Makes `board` the newest draft, derived from an earlier version that itself stays as it was. */
+async function branch(project: ProjectDoc, from: VersionDoc, change: {board: Storyboard; summary: string; changedScenes?: string[]; retimedScenes?: string[]}, session: ClientSession): Promise<VersionDoc> {
+  const next: VersionDoc = {
+    ...blank(project, 'copy'), state: 'review-ready', number: project.versionCount + 1, input: from.input, notices: from.notices,
+    retimedScenes: from.retimedScenes, voice: change.board.voice, ...change,
+  };
+  await collections().versions.insertOne(next, {session});
+  await activate(project, next._id, next.board!.title, session);
+  return next;
+}
+
+/** The version on screen, whether it is a draft or already approved. */
+async function shownVersion(ownerId: string, projectId: string, versionId: string, session: ClientSession) {
+  const project = await ownedProject(ownerId, projectId, session);
+  const version = await collections().versions.findOne({_id: versionId, projectId, ownerId}, {session});
+  if (!version?.board) throw notFound();
+  if (project.activeVersionId !== versionId) throw conflict('The storyboard has changed since you opened it.');
+  await refuseWhileWriting(projectId, session);
+  return {project, version, board: version.board};
+}
+
+/**
+ * Corrects how one word is written in the captions or said by the narrator, without the writer.
+ * A draft is corrected in place. An approved version is never touched: a caption fix makes a new
+ * video from a new version, and anything that changes the speech comes back to be approved.
+ */
+export async function fixWord(ownerId: string, projectId: string, {versionId, rev, ...fix}: WordFix & {versionId: string; rev: number}) {
+  const made = await tx(async (session) => {
+    const {versions, projects} = collections();
+    const {project, version, board} = await shownVersion(ownerId, projectId, versionId, session);
+    if (version.rev !== rev) throw conflict();
+    const fixed = applyWordFix(board, fix);
+    if ('refused' in fixed) {
+      if (fixed.refused === 'no-word') throw new Problematic(400, 'invalid', 'That word is not in this scene.');
+      if (fixed.refused === 'length') throw new Problematic(400, 'invalid', 'That would make the scene too long or too short.');
+      throw new Problematic(422, 'meaning', `The narrator would still say “${fix.word}”, so the caption would show a different word.`);
+    }
+    const {summary, changedScenes, story} = describeChange(board, fixed.board);
+    if (!summary) return null;
+    const retimedScenes = fixed.retimed ? [...new Set([...version.retimedScenes, fix.sceneId])] : version.retimedScenes;
+    if (version.state === 'review-ready') {
+      const {modifiedCount} = await versions.updateOne({_id: versionId, state: 'review-ready', rev}, {$set: {board: fixed.board, retimedScenes}, $inc: {rev: 1}}, {session});
+      if (!modifiedCount) throw conflict();
+      await projects.updateOne({_id: projectId, ownerId}, {$set: {stage: await settledStage(projectId, session), updatedAt: now()}}, {session});
+      return null;
+    }
+    // A new draft takes the narrator chosen since; a caption fix keeps the recording it already has.
+    const next = await branch(project, version, {summary, changedScenes, retimedScenes, board: story ? {...fixed.board, voice: project.voice} : fixed.board}, session);
+    if (story) return null;
+    await approve(project, next._id, next.rev, session);
+    await queueVideo(project, next._id, session);
+    return next._id;
+  });
+  if (made) record('video.requested', {ownerId, projectId, versionId: made, code: 'caption'});
+}
+
+/** Makes the approved words again with another narrator. The words were approved already, so only the new video needs a look. */
+export async function changeNarrator(ownerId: string, projectId: string, {versionId, voice}: {versionId: string; voice: Voice}) {
+  const made = await tx(async (session) => {
+    const {project, version, board} = await shownVersion(ownerId, projectId, versionId, session);
+    if (version.state !== 'approved') throw new Problematic(409, 'not-approved', 'Approve this storyboard first.');
+    if (board.voice === voice) throw new Problematic(400, 'invalid', 'This version already uses that narrator.');
+    await collections().projects.updateOne({_id: projectId, ownerId}, {$set: {voice}, $inc: {rev: 1}}, {session});
+    await savePreferredVoice(ownerId, voice, session);
+    const next = await branch(project, version, {board: {...board, voice}, summary: `Narrator changed to ${voiceLabel(voice)}.`}, session);
+    await approve(project, next._id, next.rev, session);
+    await queueVideo(project, next._id, session);
+    return next._id;
+  });
+  record('video.requested', {ownerId, projectId, versionId: made, code: 'narrator'});
 }
 
 async function refuseWhileWriting(projectId: string, session: ClientSession) {
@@ -202,4 +281,7 @@ export async function approveVersion(ownerId: string, projectId: string, pin: {v
     await approve(project, version._id, pin.rev, session);
     await queueVideo(project, version._id, session);
   });
+  const ids = {ownerId, projectId, versionId: pin.versionId};
+  record('storyboard.approved', ids);
+  record('video.requested', ids);
 }

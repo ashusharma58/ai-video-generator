@@ -13,9 +13,10 @@ import {Problematic} from '../lib/http';
 import {createProject, deleteProject, listProjects, projectView, updateProject} from '../lib/projects';
 import type {VideoDoc, VideoJobDoc} from '../lib/records';
 import {folderStorage, parseRange} from '../lib/storage';
-import {approveVersion, copyVersion, runJob, startPlan, startRevision} from '../lib/storyboards';
+import {approveVersion, changeNarrator, copyVersion, fixWord, runJob, startPlan, startRevision} from '../lib/storyboards';
 import {beat, claimJob, confirmCancel, failJob, finishJob, releaseJob} from '../lib/video-queue';
 import {cancelVideo, markMissing, ownedVideo, reapJobs, startVideo} from '../lib/videos';
+import {serveSample, voiceSamples} from '../lib/voice-samples';
 import {diagnose} from '../worker/problems';
 
 let server: MongoMemoryReplSet, media: string;
@@ -175,6 +176,96 @@ test('from the video, a changed narrator also waits for approval', async () => {
   assert.equal((await projectView(owner, id)).active!.state, 'review-ready');
 });
 
+/** An approved storyboard whose video has been made. */
+async function finished() {
+  const made = await approved(), job = await claim(made.id);
+  await finishJob(job, video(job));
+  const {active} = await projectView(made.owner, made.id);
+  return {...made, active: active!, pin: {versionId: active!.id, rev: active!.rev}};
+}
+
+test('a caption fix on a finished video makes a new one, and a pronunciation waits for approval', async () => {
+  const {owner, id, active, pin} = await finished(), sceneId = active.board.scenes[1].id;
+  await fixWord(owner, id, {...pin, sceneId, word: 'UPI', caption: 'U.P.I.'});
+  const caption = await projectView(owner, id);
+  assert.deepEqual([caption.active!.state, caption.active!.number, caption.active!.summary, caption.job!.versionNumber], ['approved', 2, 'Changed: scene 2 caption spelling.', 2]);
+  assert.deepEqual((await collections().versions.findOne({_id: active.id}))!.board, active.board, 'the approved version itself never changes');
+  const second = await claim(id);
+  await finishJob(second, video(second));
+
+  await fixWord(owner, id, {versionId: caption.active!.id, rev: caption.active!.rev, sceneId, word: 'UPI', say: 'you pee eye'});
+  const spoken = await projectView(owner, id);
+  assert.deepEqual([spoken.active!.state, spoken.active!.number, spoken.job, spoken.stage, spoken.videos.length], ['review-ready', 3, null, 'review', 2]);
+
+  // On a draft the fix is saved in place.
+  await fixWord(owner, id, {versionId: spoken.active!.id, rev: spoken.active!.rev, sceneId, word: 'UPI', say: ''});
+  const draft = (await projectView(owner, id)).active!;
+  assert.deepEqual([draft.number, draft.rev, draft.board.scenes[1].say.UPI], [3, 1, undefined]);
+  await fails(fixWord(owner, id, {versionId: draft.id, rev: 0, sceneId, word: 'UPI', say: 'x'}), 409);
+});
+
+test('a caption that would show a different word needs a choice first', async () => {
+  const {owner, id, active, pin} = await finished(), sceneId = active.board.scenes[1].id;
+  await fails(fixWord(owner, id, {...pin, sceneId, word: 'UPI', caption: 'cards'}), 422);
+  await fixWord(owner, id, {...pin, sceneId, word: 'UPI', caption: 'cards', meaning: 'spoken'});
+  const view = await projectView(owner, id);
+  assert.deepEqual([view.active!.state, view.job], ['review-ready', null]);
+  assert.match(view.active!.board.scenes[1].narration, /cards/);
+});
+
+test('changing the narrator keeps the words, makes a new video and keeps the old one', async () => {
+  const {owner, id, active, versionId} = await finished();
+  await fails(changeNarrator(owner, id, {versionId, voice: active.board.voice}), 400);
+  await changeNarrator(owner, id, {versionId, voice: 'indian-english-male'});
+  const view = await projectView(owner, id);
+  assert.deepEqual([view.active!.state, view.active!.board.voice, view.voice, view.job!.versionNumber, view.videos.length], ['approved', 'indian-english-male', 'indian-english-male', 2, 1]);
+  assert.deepEqual(view.active!.board.scenes, active.board.scenes);
+  await fails(changeNarrator(owner, id, {versionId, voice: 'indian-english-female'}), 409);
+});
+
+test('while a video is being made, word and narrator changes change nothing', async () => {
+  const {owner, id, versionId} = await approved(), {active} = await projectView(owner, id);
+  await fails(changeNarrator(owner, id, {versionId, voice: 'indian-english-male'}), 409);
+  await fails(fixWord(owner, id, {versionId, rev: active!.rev, sceneId: active!.board.scenes[1].id, word: 'UPI', caption: 'U.P.I.'}), 409);
+  const view = await projectView(owner, id);
+  assert.deepEqual([view.active!.id, view.voice, view.history.length], [versionId, 'indian-english-female', 1]);
+});
+
+test('requests and answers stay together, and a new storyboard starts afresh', async () => {
+  const {owner, id} = await finished();
+  const ask = async (request: string) => {
+    const {active} = await projectView(owner, id);
+    await runJob((await startRevision(owner, id, {versionId: active!.id, rev: active!.rev, request, sceneId: null}))!);
+    return (await projectView(owner, id)).talk.map((t) => [t.request, t.state]);
+  };
+  await ask('Explain this for a 12-year-old');
+  assert.deepEqual(await ask('Make it 30 seconds'), [['Explain this for a 12-year-old', 'question'], ['Make it 30 seconds', 'failed']]);
+  assert.equal((await ask('Make the labels larger')).at(-1)![1], 'done');
+  await runJob((await startPlan(owner, id))!);
+  assert.deepEqual((await projectView(owner, id)).talk, []);
+});
+
+test('what happened is noted with ids and codes, never with words', async () => {
+  const {owner, id} = await finished();
+  await new Promise((done) => setTimeout(done, 200));
+  const events = await collections().events.find({projectId: id}).toArray(), names = new Set(events.map((e) => e.name));
+  for (const name of ['project.created', 'storyboard.requested', 'storyboard.completed', 'storyboard.approved', 'video.requested'] as const) assert.ok(names.has(name), name);
+  assert.ok(events.every((e) => e.ownerId === owner && !JSON.stringify(e).includes('UPI')));
+});
+
+test('narrator samples are offered until their file is lost', async () => {
+  const {voiceSamples: samples} = collections(), voice = 'indian-english-male', file = path.join(media, 'voice-samples/x.mp3');
+  assert.equal(await serveSample(voice, null), null);
+  await fs.mkdir(path.dirname(file), {recursive: true});
+  await fs.writeFile(file, 'sound');
+  await samples.insertOne({_id: voice, voiceKey: 'k', voiceSource: 'stand-in', text: 't', file: 'voice-samples/x.mp3', recordedAt: new Date()});
+  assert.deepEqual((await voiceSamples()).map((s) => [s.voice, s.standIn]), [[voice, true]]);
+  assert.equal(await (await serveSample(voice, null))!.text(), 'sound');
+  await fs.rm(file);
+  assert.equal(await serveSample(voice, null), null);
+  assert.deepEqual(await voiceSamples(), []);
+});
+
 test('videos and jobs are closed to everyone else', async () => {
   const {owner, id, versionId} = await approved();
   const job = await claim(id), made = video(job), other = await approved();
@@ -183,6 +274,8 @@ test('videos and jobs are closed to everyone else', async () => {
   await fails(ownedVideo(other.owner, other.id, made._id), 404);
   await fails(startVideo('ravi', id, versionId), 404);
   await fails(cancelVideo('ravi', id, job._id), 404);
+  await fails(changeNarrator('ravi', id, {versionId, voice: 'indian-english-male'}), 404);
+  await fails(fixWord('ravi', id, {versionId, rev: 0, sceneId: 'hook', word: 'UPI', say: 'x'}), 404);
   await fails(cancelVideo(other.owner, other.id, job._id), 404);
   assert.equal((await ownedVideo(owner, id, made._id))._id, made._id);
 });

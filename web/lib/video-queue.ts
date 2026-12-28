@@ -38,12 +38,14 @@ export async function finishJob(job: VideoJobDoc, video: VideoDoc): Promise<bool
   });
 }
 
-/** Tries again later when that could help, within limits. Otherwise the job fails with its reason. */
-export async function failJob(job: VideoJobDoc, problem: JobProblem, transient: boolean) {
+/** Tries again later when that could help, within limits. Otherwise the job fails with its reason, and this returns true. */
+export async function failJob(job: VideoJobDoc, problem: JobProblem, transient: boolean): Promise<boolean> {
   if (transient && job.attempt < MAX_ATTEMPTS) {
     await collections().jobs.updateOne({...held(job), state: 'running'},
       {$set: {state: 'queued', workerId: null, leaseUntil: null, notBefore: new Date(Date.now() + RETRY_AFTER_MS[job.attempt - 1])}});
-  } else await tx((session) => endJob({...job, state: 'running'}, 'failed', problem, session));
+    return false;
+  }
+  return tx((session) => endJob({...job, state: 'running'}, 'failed', problem, session));
 }
 
 /** After a stop: confirms a cancellation. Anything else that stopped the work has already been recorded. */

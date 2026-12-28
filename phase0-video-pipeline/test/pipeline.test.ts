@@ -9,7 +9,7 @@ import {folderCache} from '../src/pipeline/cache';
 import {narrate, VoiceServiceError} from '../src/pipeline/voice';
 import {applyRevision} from '../src/pipeline/revise';
 import {speakable, timeWords, type SceneSpeech} from '../src/speech-text';
-import {buildTimeline, FPS, groupCaptions} from '../src/timeline';
+import {buildTimeline, FPS, groupCaptions, layoutTimeline, LengthError} from '../src/timeline';
 
 const load = (id: string) => JSON.parse(fs.readFileSync(`storyboards/${id}.json`, 'utf8'));
 const ids = ['upi', 'interest', 'correlation'];
@@ -102,6 +102,31 @@ test('a video outside 60 to 90 seconds is refused', () => {
   const board = parseStoryboard(load('upi'));
   const speech = speechFor(board);
   assert.throws(() => buildTimeline({...board, scenes: board.scenes.slice(0, 3)}, speech), /outside 60–90s/);
+});
+
+test('a near miss is brought into range by its pauses alone', () => {
+  const board = parseStoryboard(load('upi')), speech = speechFor(board), natural = layoutTimeline(board, speech);
+  /** The same words, with extra silence recorded after one scene. */
+  const lasting = (frames: number) => {
+    const next = structuredClone(speech);
+    next[board.scenes[0].id].duration += (frames - natural.frames) / FPS;
+    return next;
+  };
+  const long = buildTimeline(board, lasting(90 * FPS + 20));
+  assert.ok(long.frames <= 90 * FPS && long.frames > 88 * FPS);
+  assert.deepEqual(long.scenes.map((s) => s.cues), natural.scenes.map((s) => s.cues));
+  assert.throws(() => buildTimeline(board, lasting(93 * FPS)), LengthError);
+
+  const brisk = Object.fromEntries(Object.entries(speech).map(([id, s]) => [id, {duration: s.duration * 0.75, alignment: {
+    ...s.alignment,
+    character_start_times_seconds: s.alignment.character_start_times_seconds.map((t) => t * 0.75),
+    character_end_times_seconds: s.alignment.character_end_times_seconds.map((t) => t * 0.75),
+  }}]));
+  const before = layoutTimeline(board, brisk).frames;
+  brisk[board.scenes[0].id].duration += Math.max(0, 59 * FPS - before) / FPS;
+  const short = layoutTimeline(board, brisk).frames;
+  assert.ok(short < 60 * FPS && short >= 58 * FPS, `${short / FPS}`);
+  assert.ok(buildTimeline(board, brisk).frames >= 60 * FPS);
 });
 
 test('revisions are classified by what they change and leave other scenes alone', () => {
