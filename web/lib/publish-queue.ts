@@ -1,4 +1,5 @@
 import {collections, tx} from './db';
+import {record} from './events';
 import {breakConnection, openFor} from './instagram/connection';
 import {InstagramError, type Fault} from './instagram/graph';
 import {settlePosting} from './instagram/posting';
@@ -42,6 +43,7 @@ const PROBLEMS: Record<Exclude<PostProblem['code'], 'disconnected' | 'reconnect'
 type Known = keyof typeof PROBLEMS;
 const say = (code: Known): PostProblem => ({code, message: PROBLEMS[code]});
 const FINAL: Partial<Record<Fault, Known>> = {'daily-limit': 'daily-limit', restricted: 'restricted', rejected: 'rejected'};
+const ids = (post: PostDoc) => ({ownerId: post.ownerId, projectId: post.projectId, videoId: post.videoId, postId: post._id});
 const log = (post: PostDoc, text: string) => console.log(`[post ${post._id.slice(0, 8)}] ${text}`);
 
 export async function claimPost(workerId: string): Promise<PostDoc | null> {
@@ -72,7 +74,7 @@ const FREE = {workerId: null, leaseUntil: null};
 const wait = (post: PostDoc, ms: number, set: Change = {}) => change(post, {...FREE, tries: post.tries + 1, ...set, notBefore: new Date(Date.now() + ms)});
 async function stop(post: PostDoc, problem: PostProblem, set: Change = {}) {
   log(post, `needs attention: ${problem.code}`);
-  await change(post, {...FREE, ...set, state: 'attention', problem, rev: post.rev + 1});
+  if (await change(post, {...FREE, ...set, state: 'attention', problem, rev: post.rev + 1})) record('post.failed', {...ids(post), code: problem.code});
 }
 const anew: Change = {uploadId: null, uploadedAt: null};
 
@@ -156,7 +158,7 @@ async function publish(post: PostDoc, {api, connection}: Extract<Awaited<ReturnT
       return final ? stop(sent, say(final), {submittedAt: null}) : void await wait(sent, after(RETRY, post.tries), {...back, problem: say('busy')});
     }
     log(post, 'outcome unknown, asking Instagram');
-    await wait(sent, ASKING[0], {state: 'unknown', tries: 0});
+    if (await wait(sent, ASKING[0], {state: 'unknown', tries: 0})) record('post.unknown', ids(post));
     return;
   }
   await confirm(sent, api, result.mediaId, result.captionMissing);
@@ -166,10 +168,12 @@ type Api = Extract<Awaited<ReturnType<typeof openFor>>, {api: unknown}>['api'];
 /** Records that Instagram has it. True whoever holds the post by now, so this does not depend on the claim. */
 async function confirm(post: PostDoc, api: Api, mediaId: string | null, captionMissing: boolean) {
   const {posts} = collections(), at = new Date();
-  await tx(async (session) => {
+  const first = await tx(async (session) => {
     const {modifiedCount} = await posts.updateOne({_id: post._id, live: true}, {$set: {...FREE, state: 'published', live: false, mediaId, captionMissing, problem: null, publishedAt: at}, $inc: {rev: 1}}, {session});
     if (modifiedCount) await settlePosting(post.projectId, session);
+    return modifiedCount > 0;
   });
+  if (first) record('post.published', {...ids(post), ...(captionMissing && {code: 'caption-missing'})});
   log(post, 'published');
   // The address is a convenience. Not finding it changes nothing about the post.
   try {

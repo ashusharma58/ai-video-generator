@@ -140,6 +140,9 @@ test('post now: one video goes out once, with its caption, cover and AI label', 
   assert.deepEqual([seen.state, seen.live, seen.permalink], ['published', false, `${practice.url}/reel/${sent.id}/`]);
   assert.equal((await post()).mediaId, sent.id);
   assert.deepEqual((await listProjects(owner, 'published')).cards.map((c) => c.post!.posting), ['published']);
+  const noted = await collections().events.find({projectId: id, name: /^post/}).sort({at: 1}).toArray();
+  assert.deepEqual(noted.map((e) => e.name), ['post.requested', 'post.published']);
+  assert.doesNotMatch(JSON.stringify(noted), /Four moves/);
   await createPost(owner, id, requestId, ask());
   assert.equal(await collections().posts.countDocuments({projectId: id}), 1, 'a late repeat of the same click does nothing');
   await fails(createPost(owner, id, randomUUID(), ask()), 'already-posted');

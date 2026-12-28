@@ -8,6 +8,8 @@ export const HEIGHT = 1920;
 const LEAD = 8;
 const TAIL = 12;
 const FINAL_HOLD = 45;
+/** How far each scene's closing pause may shrink or grow to bring a near miss into 60–90 seconds, in frames. */
+const PACE = {tighter: 6, looser: 15};
 /** How long the finished picture stays up after its last movement, in frames. */
 const PICTURE_HOLD = 27;
 const CAPTION_HOLD = 14;
@@ -65,8 +67,8 @@ export function groupCaptions(words: Word[], sceneFrames: number): Caption[] {
   }));
 }
 
-/** Lays out every scene without judging the total, so a draft of any length can be previewed. */
-export function layoutTimeline(board: Storyboard, speech: Record<string, SceneSpeech>): Timeline {
+/** Lays out every scene without judging the total, so a draft of any length can be previewed. `pace` lengthens each closing pause. */
+export function layoutTimeline(board: Storyboard, speech: Record<string, SceneSpeech>, pace = 0): Timeline {
   let cursor = 0;
   const speechOffsets: number[] = [];
   const scenes = board.scenes.map((scene, index): TimedScene => {
@@ -86,7 +88,7 @@ export function layoutTimeline(board: Storyboard, speech: Record<string, SceneSp
     });
 
     const frames = Math.max(
-      LEAD + Math.ceil(measured.duration * FPS) + (last ? FINAL_HOLD : TAIL),
+      LEAD + Math.ceil(measured.duration * FPS) + (last ? FINAL_HOLD : TAIL) + pace,
       ...cues.map((c) => c.frame + c.frames + PICTURE_HOLD),
     );
 
@@ -109,8 +111,14 @@ export class LengthError extends Error {
 }
 
 export function buildTimeline(board: Storyboard, speech: Record<string, SceneSpeech>): Timeline {
-  const timeline = layoutTimeline(board, speech);
-  const seconds = timeline.frames / FPS;
-  if (seconds < 60 || seconds > 90) throw new LengthError(seconds);
-  return timeline;
+  const natural = layoutTimeline(board, speech), seconds = natural.frames / FPS;
+  const fits = (t: Timeline) => t.frames >= 60 * FPS && t.frames <= 90 * FPS;
+  if (fits(natural)) return natural;
+  // Only the silence between scenes may move (PRD 8.4). The speech itself is never sped up, slowed or cut.
+  const step = seconds < 60 ? 1 : -1, most = seconds < 60 ? PACE.looser : PACE.tighter;
+  for (let by = 1; by <= most; by++) {
+    const paced = layoutTimeline(board, speech, by * step);
+    if (fits(paced)) return paced;
+  }
+  throw new LengthError(seconds);
 }

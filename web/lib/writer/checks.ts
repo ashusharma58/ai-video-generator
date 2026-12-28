@@ -18,6 +18,17 @@ export function refuse(text: string): Problem | null {
   return null;
 }
 
+const SIZES: Record<string, number> = {one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ten: 10, fifteen: 15, thirty: 30, sixty: 60, ninety: 90};
+const NEW_LENGTH = new RegExp(String.raw`\b(?:make|cut|trim|shorten|extend|stretch|bring|get|keep)\s+(?:it|this|(?:the|this)\s+(?:whole\s+|entire\s+)?(?:video|storyboard|reel))\s+(?:(?:down|up|only|just|about|around|under|over|run|last|to|for|a)\s+)*(${NUMBER})[\s-]*(second|sec|minute|min)s?\b`, 'i');
+/** A change asking for a length that videos cannot have (FR-04). */
+export function refuseLength(request: string): Problem | null {
+  const [, amount, unit] = request.match(NEW_LENGTH) ?? [];
+  if (!amount) return null;
+  const size = SIZES[amount.toLowerCase()] ?? Number(amount), seconds = /^min/i.test(unit) ? size * 60 : size;
+  if (seconds >= 60 && seconds <= 90) return null;
+  return {code: 'unsupported', message: `Videos run 60 to 90 seconds, so ${amount} ${unit}${size === 1 ? '' : 's'} is not possible. ${seconds < 60 ? 'Ask to “make it shorter” to get close to 60 seconds.' : 'Ask to “add more detail” to get close to 90 seconds, or split the topic into several videos.'}`};
+}
+
 /** Limits worth showing beside the storyboard, without stopping it. */
 export function noticesFor(idea: Idea): string[] {
   const notices: string[] = [];

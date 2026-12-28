@@ -4,6 +4,7 @@ import type {TimedScene} from '@video/timeline';
 import {LIMITS} from '@/lib/records';
 import {describeMovement, PICTURES} from '@/lib/story/describe';
 import {ScenePreview} from '../ScenePreview';
+import {WordFixes} from './WordFixes';
 import {useWorkspace} from './Workspace';
 
 type Props = {
@@ -43,6 +44,12 @@ export function SceneCard({index, timed, seconds, locked, changed, retimed, play
           <details>
             <summary>What moves, and when</summary>
             <ul className="movement">{movement.map((m) => <li key={m.id}><q>{m.on}</q> {m.what}</li>)}</ul>
+          </details>
+        )}
+        {onAsk && (
+          <details className="fix">
+            <summary>Fix a spelling or pronunciation</summary>
+            <WordFixes scene={scene} disabled={locked || Boolean(problem)} />
           </details>
         )}
         {onAsk && <button type="button" className="link" disabled={locked} onClick={onAsk}>Ask for a change to this scene</button>}

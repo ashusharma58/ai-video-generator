@@ -2,8 +2,10 @@ import {randomUUID} from 'node:crypto';
 import type {ClientSession, Filter} from 'mongodb';
 import {collections, ready, tx} from './db';
 import {conflict, notFound, Problematic} from './http';
+import {record} from './events';
 import type {CardPost, Idea, MessageView, PostDoc, ProjectCard, ProjectDoc, ProjectView, Stage, VersionDoc, VersionView, Voice} from './records';
 import {sweepAssets} from './assets';
+import {conversation} from './story/talk';
 import {endPostsOf, publishingView} from './posts';
 import {jobAndVideos, reapJobs} from './videos';
 import {hasGemini, writer} from './writer';
@@ -32,6 +34,7 @@ export async function createProject(ownerId: string): Promise<{id: string}> {
     versionCount: 0, createdAt: at, updatedAt: at,
   };
   await collections().projects.insertOne(project);
+  record('project.created', {ownerId, projectId: project._id});
   return {id: project._id};
 }
 
@@ -127,6 +130,7 @@ export async function projectView(ownerId: string, id: string): Promise<ProjectV
       id: v._id, number: v.number!, origin: v.origin, state: v.state, request: v.request, summary: v.summary,
       createdAt: v.createdAt.toISOString(), approvedAt: v.approvedAt?.toISOString() ?? null,
     })),
+    talk: conversation(log),
     ...made,
     publishing,
     standInWriter: !hasGemini(),
@@ -200,6 +204,7 @@ export async function brainstorm(ownerId: string, projectId: string, text: strin
   const message = (role: 'user' | 'assistant', content: Pick<MessageView, 'text' | 'ideas'>, standIn: boolean) =>
     messages.insertOne({_id: randomUUID(), ownerId, projectId, role, ...content, standIn, createdAt: now()});
   await message('user', {text, ideas: []}, false);
+  record('ideas.asked', {ownerId, projectId});
   const history = await ideaMessages(ownerId, projectId);
   const active = writer();
   let answer;

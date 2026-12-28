@@ -1,5 +1,6 @@
 import {MongoClient, type ClientSession, type Db} from 'mongodb';
-import type {AssetDoc, ConnectionDoc, ConnectStateDoc, DeletionDoc, MessageDoc, PostDoc, PreferenceDoc, ProjectDoc, VersionDoc, VideoDoc, VideoJobDoc, WorkerDoc} from './records';
+import type {EventDoc} from './events';
+import type {AssetDoc, ConnectionDoc, ConnectStateDoc, DeletionDoc, MessageDoc, PostDoc, PreferenceDoc, ProjectDoc, VersionDoc, VideoDoc, VideoJobDoc, VoiceSampleDoc, WorkerDoc} from './records';
 
 type Handle = {client: MongoClient; db: Db; ready?: Promise<unknown>};
 // Next reloads modules in development; keep one connection pool per process.
@@ -34,6 +35,8 @@ export const collections = () => {
     deletions: db.collection<DeletionDoc>('instagramDeletions'),
     /** Signs of life from whatever sends posts. */
     publishers: db.collection<WorkerDoc>('publishers'),
+    voiceSamples: db.collection<VoiceSampleDoc>('voiceSamples'),
+    events: db.collection<EventDoc>('events'),
     preferences: db.collection<PreferenceDoc>('preferences'),
     /** Approved emails, lower case. Only the operator command writes here. */
     access: db.collection<AccessDoc>('approvedEmails'),
@@ -44,7 +47,7 @@ export const collections = () => {
 export function ready(): Promise<unknown> {
   const h = handle();
   h.ready ??= (async () => {
-    const {projects, versions, messages, jobs, videos, assets, workers, posts, connections, connectStates, publishers} = collections();
+    const {projects, versions, messages, jobs, videos, assets, workers, posts, connections, connectStates, publishers, events} = collections();
     await Promise.all([
       projects.createIndex({ownerId: 1, updatedAt: -1, _id: -1}),
       versions.createIndex({projectId: 1, createdAt: -1}),
@@ -70,6 +73,7 @@ export function ready(): Promise<unknown> {
       connections.createIndex({renewAfter: 1}),
       connectStates.createIndex({expiresAt: 1}, {expireAfterSeconds: 0}),
       publishers.createIndex({seenAt: 1}, {expireAfterSeconds: 3600}),
+      events.createIndex({projectId: 1, at: 1}),
       workers.createIndex({seenAt: 1}, {expireAfterSeconds: 3600}),
     ]);
   })().catch((error) => { h.ready = undefined; throw error; });

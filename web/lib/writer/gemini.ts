@@ -35,12 +35,17 @@ export const geminiWriter: Writer = {
       focus, coach)));
     if (!verdict.fits && verdict.ideas.length) return {problem: {code: 'needs-focus', message: verdict.message, ideas: verdict.ideas}};
     const topic = idea.audience.trim() ? `${idea.topic}\nIntended audience: ${idea.audience}` : idea.topic;
-    return {board: await patiently(() => planStoryboard(boardId, topic, idea.notes, voice))};
+    return patiently(() => planStoryboard(boardId, topic, idea.notes, voice));
   },
-  async revise({board, request, sceneId}) {
+  async revise({board, request, sceneId, earlier}) {
     const scope = sceneId ?? sceneNamedIn(request, board);
-    if (!scope) return {board: await patiently(() => interpretBoardRevision(board, request))};
-    const revision = await patiently(() => interpretRevision(board, scope, request));
+    const asks = (question: string) => ({problem: {code: 'question' as const, message: question}});
+    if (!scope) {
+      const next = await patiently(() => interpretBoardRevision(board, request, earlier));
+      return 'question' in next ? asks(next.question) : {board: next};
+    }
+    const revision = await patiently(() => interpretRevision(board, scope, request, earlier));
+    if ('question' in revision) return asks(revision.question);
     try {
       return {board: applyRevision(board, revision).board};
     } catch (error) {

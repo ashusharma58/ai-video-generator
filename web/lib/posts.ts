@@ -3,6 +3,7 @@ import type {ClientSession} from 'mongodb';
 import {captionProblem, suggestCaption} from './caption';
 import {coverSeconds} from './cover';
 import {collections, isDuplicate, ready, tx} from './db';
+import {record} from './events';
 import {conflict, notFound, Problematic} from './http';
 import {blockOf, instagramView} from './instagram/connection';
 import {settlePosting} from './instagram/posting';
@@ -25,6 +26,7 @@ export async function approveVideo(ownerId: string, projectId: string, videoId: 
     if (!video.approvedAt) await videos.updateOne({_id: videoId}, {$set: {approvedAt: new Date()}}, {session});
     await projects.updateOne({_id: projectId, ownerId}, {$set: {approvedVideoId: videoId}}, {session});
   });
+  record('video.approved', {ownerId, projectId, videoId});
 }
 
 export type When = {local: string; timezone: string; pick: 'first' | 'second' | null} | null;
@@ -86,18 +88,21 @@ export async function createPost(ownerId: string, projectId: string, requestId: 
   await ready();
   const {posts, projects} = collections();
   try {
-    await tx(async (session) => {
+    const made = await tx(async (session) => {
       if (!await projects.countDocuments({_id: projectId, ownerId}, {session})) throw notFound();
-      if (await posts.countDocuments({ownerId, requestId}, {session})) return;
+      if (await posts.countDocuments({ownerId, requestId}, {session})) return null;
       if (await posts.countDocuments({projectId, live: true}, {session})) throw new Problematic(409, 'busy', 'This project already has a post waiting. Change that one, or cancel it first.');
       const content = await frozen(ownerId, projectId, ask, session);
+      const _id = randomUUID();
       await posts.insertOne({
-        _id: randomUUID(), ownerId, projectId, requestId, live: true, rev: 0, ...content,
+        _id, ownerId, projectId, requestId, live: true, rev: 0, ...content,
         uploadId: null, uploadedAt: null, mediaId: null, permalink: null, captionMissing: false, createdAt: new Date(), publishedAt: null,
       }, {session});
       await rememberZone(ownerId, content.timezone, session);
       await settlePosting(projectId, session);
+      return _id;
     });
+    if (made) record(ask.when ? 'post.scheduled' : 'post.requested', {ownerId, projectId, videoId: ask.videoId, postId: made});
   } catch (error) {
     // Two requests at the same moment: the other one won, and it is either this same click or shown on the page.
     if (!isDuplicate(error)) throw error;
@@ -128,18 +133,21 @@ export async function changePost(ownerId: string, projectId: string, postId: str
     await rememberZone(ownerId, content.timezone, session);
     await settlePosting(projectId, session);
   });
+  record('post.changed', {ownerId, projectId, videoId: ask.videoId, postId, code: ask.when ? 'scheduled' : 'now'});
 }
 
 /** Works until the moment the video is made public. */
 export async function cancelPost(ownerId: string, projectId: string, postId: string) {
-  await tx(async (session) => {
+  const ended = await tx(async (session) => {
     const post = await ownedPost(ownerId, projectId, postId, session);
-    if (post.state === 'cancelled') return;
+    if (post.state === 'cancelled') return false;
     const {modifiedCount} = await collections().posts.updateOne({_id: postId, state: {$in: ['scheduled', 'preparing', 'attention']}},
       {$set: {state: 'cancelled', live: false, workerId: null, leaseUntil: null}, $inc: {rev: 1}}, {session});
     if (!modifiedCount) throw new Problematic(409, 'started', post.state === 'published' ? 'This is already on Instagram. Delete it there if you do not want it.' : 'It is too late to cancel. The video has already been handed to Instagram.');
     await settlePosting(projectId, session);
+    return true;
   });
+  if (ended) record('post.cancelled', {ownerId, projectId, postId});
 }
 
 /** For a post whose outcome is unknown: ask Instagram again now. */
@@ -158,6 +166,7 @@ export async function settleByHand(ownerId: string, projectId: string, postId: s
     if (!modifiedCount) throw conflict('Instagram has answered meanwhile.');
     await settlePosting(projectId, session);
   });
+  record(posted ? 'post.published' : 'post.failed', {ownerId, projectId, postId, code: 'by-hand'});
 }
 
 /** Part of deleting a project. Refuses while nobody knows whether a post went out. */

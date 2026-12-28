@@ -1,6 +1,7 @@
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import type {ClientSession} from 'mongodb';
 import {collections, isDuplicate, ready, tx} from '../db';
+import {record} from '../events';
 import {Problematic} from '../http';
 import type {ConnectionDoc, InstagramView, PostDoc, PostProblem} from '../records';
 import {refreshPosting} from './posting';
@@ -32,6 +33,7 @@ export async function beginConnect(ownerId: string, returnTo: string): Promise<{
   if (!setup.ready) throw new Problematic(503, 'instagram-setup', setup.why);
   const state = randomBytes(32).toString('base64url');
   await collections().connectStates.insertOne({_id: hashed(state), ownerId, returnTo, expiresAt: new Date(Date.now() + STATE_MINUTES * 60_000)});
+  record('instagram.started', {ownerId});
   return {url: loginAddress(setup.settings, state)};
 }
 
@@ -44,7 +46,10 @@ export async function finishConnect(ownerId: string | null, query: URLSearchPara
   // Used up at the first attempt, whoever makes it, so an address that leaks is worth nothing.
   const pending = await collections().connectStates.findOneAndDelete({_id: hashed(state)});
   if (!pending || !ownerId || pending.ownerId !== ownerId || pending.expiresAt < new Date()) return {result: 'expired', returnTo: '/account'};
-  const {returnTo} = pending, done = (result: ConnectResult) => ({result, returnTo});
+  const {returnTo} = pending, done = (result: ConnectResult) => {
+    record(result === 'connected' ? 'instagram.connected' : 'instagram.failed', {ownerId, ...(result !== 'connected' && {code: result})});
+    return {result, returnTo};
+  };
   if (query.has('error')) return done(query.get('error') === 'access_denied' ? 'cancelled' : 'failed');
   const setup = instagramSetup(), code = query.get('code')?.replace(/#_$/, '');
   if (!setup.ready || !code) return done('failed');
@@ -75,11 +80,12 @@ async function save(ownerId: string, settings: InstagramSettings, fresh: Fresh) 
 }
 
 export async function disconnect(ownerId: string) {
-  await tx(async (session) => {
+  const ended = await tx(async (session) => {
     const {posts, connections} = collections();
     if (await posts.countDocuments({ownerId, state: 'publishing'}, {session})) throw new Problematic(409, 'busy', 'A post is going out right now. Wait a minute for it to finish, then disconnect.');
-    await connections.deleteOne({_id: ownerId}, {session});
+    return (await connections.deleteOne({_id: ownerId}, {session})).deletedCount > 0;
   });
+  if (ended) record('instagram.disconnected', {ownerId});
   await refreshPosting(ownerId);
 }
 /** Posts that would stop if this person disconnected. */

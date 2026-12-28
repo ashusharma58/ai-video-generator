@@ -11,6 +11,7 @@ import {promisify} from 'node:util';
 import type {VoiceSource} from '@video/pipeline/voice';
 import {sweepAssets} from '../lib/assets';
 import {collections, mongo, ready} from '../lib/db';
+import {record} from '../lib/events';
 import type {VideoJobDoc} from '../lib/records';
 import {storage} from '../lib/storage';
 import {beat, claimJob, confirmCancel, failJob, finishJob, releaseJob} from '../lib/video-queue';
@@ -18,6 +19,7 @@ import {reapJobs} from '../lib/videos';
 import {makeVideo} from './make';
 import {diagnose} from './problems';
 import {publishLoop} from './publisher';
+import {prepareSamples} from './samples';
 
 const exec = promisify(execFile);
 const LOOK_EVERY_MS = 2_000, BEAT_MS = 10_000, TIDY_MS = 30_000;
@@ -40,9 +42,10 @@ async function chooseVoice(): Promise<VoiceSource> {
 async function work(job: VideoJobDoc, source: VoiceSource) {
   const started = Date.now(), log = (text: string) => console.log(`[video ${job._id.slice(0, 8)}] ${text}`);
   const stop = new AbortController(), signal = AbortSignal.any([stop.signal, closing.signal]);
+  const ids = {ownerId: job.ownerId, projectId: job.projectId, versionId: job.versionId, jobId: job._id};
   let stage = '', failures = 0;
   const report = async (progress: Parameters<typeof beat>[1] = {}) => {
-    if (progress.stage) log(stage = progress.stage);
+    if (progress.stage) { log(stage = progress.stage); record('video.stage', {...ids, code: stage}); }
     if (await beat(job, progress) === 'stop') stop.abort();
     failures = 0;
   };
@@ -51,16 +54,18 @@ async function work(job: VideoJobDoc, source: VoiceSource) {
   log(`version ${job.versionNumber}, attempt ${job.attempt}`);
   try {
     const video = await makeVideo(job, source, report, signal);
-    if (await finishJob(job, video)) log(`ready: ${video.seconds.toFixed(1)}s of video in ${Math.round((Date.now() - started) / 1000)}s`);
-    else await confirmCancel(job);
+    if (await finishJob(job, video)) {
+      log(`ready: ${video.seconds.toFixed(1)}s of video in ${Math.round((Date.now() - started) / 1000)}s`);
+      record('video.ready', {...ids, videoId: video._id});
+    } else if (await confirmCancel(job)) record('video.cancelled', ids);
   } catch (error) {
     if (closing.signal.aborted) { await releaseJob(job); log('handed back'); }
-    else if (stop.signal.aborted) { await confirmCancel(job); log('stopped'); }
+    else if (stop.signal.aborted) { if (await confirmCancel(job)) record('video.cancelled', ids); log('stopped'); }
     else {
       const {problem, transient} = diagnose(error);
       // A command that fails quotes its input, which can hold the creator's words. Its first line is enough.
       log(`failed while ${stage}: ${problem.code}: ${String((error as Error).message).split('\n')[0].slice(0, 200)}`);
-      await failJob(job, problem, transient);
+      if (await failJob(job, problem, transient)) record('video.failed', {...ids, code: problem.code});
     }
   } finally {
     clearInterval(timer);
@@ -82,7 +87,7 @@ async function main() {
   let tidied = 0;
   while (!closing.signal.aborted) {
     try {
-      if (Date.now() - tidied > TIDY_MS) { tidied = Date.now(); await reapJobs(); await sweepAssets(); }
+      if (Date.now() - tidied > TIDY_MS) { tidied = Date.now(); await reapJobs(); await sweepAssets(); await prepareSamples(source, closing.signal); }
       const job = await claimJob(workerId);
       if (job) { await work(job, source); continue; }
     } catch (error) {

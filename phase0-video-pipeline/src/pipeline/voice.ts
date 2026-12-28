@@ -73,6 +73,21 @@ function standIn(narrator: Storyboard['voice']): Voice {
   };
 }
 
+const voiceFor = (narrator: Storyboard['voice'], source: VoiceSource) => (source === 'elevenlabs' ? elevenLabs(narrator) : standIn(narrator));
+/** Names the exact provider, model and voice, so a changed setting is noticed. */
+export const voiceKeyOf = (narrator: Storyboard['voice'], source: VoiceSource) => voiceFor(narrator, source).key;
+
+/** Records one short line as an MP3, so that people can hear a narrator before choosing. */
+export async function recordSample(narrator: Storyboard['voice'], source: VoiceSource, text: string, output: string, signal?: AbortSignal) {
+  const voice = voiceFor(narrator, source), temp = await fs.mkdtemp(path.join(tmpdir(), 'sample-'));
+  try {
+    await voice.speak([{id: 'sample', text, before: '', after: ''}], temp, async () => {}, signal);
+    await exec('ffmpeg', ['-v', 'error', '-y', '-i', path.join(temp, `sample.${voice.extension}`), '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', '44100', '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '96k', output], {signal});
+  } finally {
+    await fs.rm(temp, {recursive: true, force: true});
+  }
+}
+
 async function samplesOf(file: string): Promise<Int16Array> {
   const {stdout} = await exec('ffmpeg', ['-v', 'error', '-i', file, '-f', 's16le', '-ac', '1', '-ar', String(RATE), '-'], {encoding: 'buffer', maxBuffer: 1 << 28});
   return new Int16Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + stdout.byteLength));
@@ -80,7 +95,7 @@ async function samplesOf(file: string): Promise<Int16Array> {
 
 /** Narrates every scene, reusing audio whose words, voice and model have not changed. */
 export async function narrate(board: Storyboard, source: VoiceSource, cache: ClipCache, signal?: AbortSignal): Promise<{speech: Record<string, Narration>; voiceKey: string}> {
-  const voice = source === 'elevenlabs' ? elevenLabs(board.voice) : standIn(board.voice);
+  const voice = voiceFor(board.voice, source);
   const texts = board.scenes.map((s) => speakable(s).text);
   const scenes = new Map(board.scenes.map((s) => [s.id, s]));
   const lines = board.scenes.map((s, i): Line & {hash: string} => ({
