@@ -1,6 +1,6 @@
 # NamasteVideo.ai: the app
 
-Next.js app for PRD phase 1, from sign-in to a finished video you can watch, change and download.
+Next.js app for PRD phases 1 and 2, from sign-in to a finished video you can watch, change, download, and post or schedule to Instagram.
 
 ## Run it on your computer
 
@@ -14,10 +14,12 @@ npm run db                             # leave running; the first run downloads 
 npm run access -- add you@example.com "Your Name"   # in a second terminal; prints a one-time password link
 npm run dev                            # http://localhost:3000
 npm run voice                          # once: installs the stand-in voice, about 1 GB
-npm run worker                         # in a third terminal: makes the videos
+npm run worker                         # in a third terminal: makes the videos and sends posts
 ```
 
 `npm run access` is also how access is managed: `list`, `link <email>` for a forgotten password, and `remove <email>`. There is no public sign-up.
+
+To try posting without an Instagram account or a Meta app, run `npm run practice:instagram` in another terminal, put `INSTAGRAM_PRACTICE_URL=http://localhost:3999` in `web/.env.local`, and restart the app and the worker. Posts then go to a pretend Instagram, which you can open at that address. The app says so on screen.
 
 ## What is real and what is a stand-in
 
@@ -34,7 +36,7 @@ npm run worker                         # in a third terminal: makes the videos
 | Narrator samples | Real recordings of whichever voice is set up, made by the worker when it starts. Stand-in voices are labelled |
 | Follow-up requests, questions back from the writer, warnings about notes, suggested scripts of the right length | Need `GEMINI_API_KEY`. Tested with mocked replies only |
 | Finished files | A folder on this computer, or Cloudflare R2 once its settings are filled in. The R2 code was tested against a local S3 server, not against R2 |
-| Instagram, scheduling | Not built |
+| Connecting Instagram, posting, scheduling | Written from Meta's documentation and tested against the practice Instagram, never run against the real one |
 
 ## How it fits together
 
@@ -64,13 +66,24 @@ Approving a storyboard queues a job in the same transaction (`lib/videos.ts`). T
 
 The worker needs ffmpeg, Chrome and minutes of processor time, so it cannot run inside Vercel's web functions. The PRD's plan is Inngest starting it in Vercel Sandbox. That connection is not built, because it needs those accounts. The job rules above stay the same whichever machine runs the worker.
 
+### Posting to Instagram
+
+A person approves a finished video, then posts it now or at a time. That decision is one record (`lib/posts.ts`) holding a copy of everything approved: the video, caption, cover, account and time. Later edits, newer videos and other accounts do not change it.
+
+- **Sending:** the worker also sends posts (`worker/publisher.ts`). `npm run publisher` does only that, on a machine without Chrome or ffmpeg. One must be running when a post is due.
+- **Never twice:** `lib/publish-queue.ts` records `publishing` just before the one call that makes a post public. If the answer is lost, or the sender dies, the post becomes `unknown` and Instagram is asked what happened. It is not sent again. Trying an unchanged post again uses the same upload, which can be published only once.
+- **Late:** a post that cannot go out within 15 minutes of its time waits for its owner.
+- **Accounts:** disconnecting, or connecting a different account, pauses waiting posts. The same account resumes them. Moving one to another account takes a click.
+- **Sign-ins:** encrypted with `INSTAGRAM_TOKEN_KEY`, renewed weekly by the worker, never sent to the browser or the logs.
+- **Meta's side:** every call and error code is in `lib/instagram/graph.ts`.
+
 MongoDB has to be a replica set, because changes that touch several records use transactions. Atlas always is one.
 
 ## Tests
 
 ```sh
 npm test                       # rules, autosave, ownership, versions, writers
-npm run build && npm run e2e   # the whole flow in a browser; needs: npx playwright install chromium
+npm run build && npm run e2e   # the whole flow in a browser, posting to the practice Instagram; needs: npx playwright install chromium
                                # also makes two real videos if the stand-in voice is installed, about 6 minutes
 ```
 
@@ -87,3 +100,17 @@ Needs:
 - a place for the worker to run: Vercel Sandbox started by Inngest, or any small server that runs `npm run worker`
 
 Give the app and the worker the same settings from `.env.example`. Set `BETTER_AUTH_URL` to the real address. Run `npm run access` from your computer with the hosted `MONGODB_URI`. Check that Remotion's licence covers your team size.
+
+### Instagram
+
+The app has to be online first. Then, in the [Meta App Dashboard](https://developers.facebook.com/apps):
+
+1. Create an app, and choose the API setup with Instagram Login. Add the content publishing permission.
+2. Enter these addresses, with your own domain:
+   - redirect: `https://your-domain/api/instagram/callback`
+   - deauthorize: `https://your-domain/api/instagram/deauthorize`
+   - data deletion: `https://your-domain/api/instagram/delete-data`
+3. Add each person's Instagram account as an Instagram tester. They accept the invitation on Instagram's website. Accounts have to be Creator or Business, and public.
+4. Put the Instagram app ID and secret, and a new `INSTAGRAM_TOKEN_KEY`, in the settings of both the app and the worker.
+
+Then connect one account and post one test video before relying on it. That test has to show what the practice Instagram cannot: that a tester's account can post, that the post is visible to everyone, that Instagram can download from an R2 link, that it accepts a real render, and that the AI label appears.

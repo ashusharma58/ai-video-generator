@@ -27,6 +27,12 @@ export type ProjectDoc = {
   approvedVersionId: string | null;
   /** The newest finished video. It stays available while a newer one is being made. */
   latestVideoId?: string | null;
+  /** The finished video the creator last approved for posting. */
+  approvedVideoId?: string | null;
+  /** Where its Instagram post stands, for the dashboard. Separate from `stage`: a new draft can be written while an older video waits to be posted. */
+  posting?: Posting | null;
+  /** When any of its videos last went out. */
+  publishedAt?: Date | null;
   versionCount: number;
   createdAt: Date; updatedAt: Date;
 };
@@ -103,6 +109,8 @@ export type VideoDoc = {
   checks: Record<string, boolean>;
   /** The file has gone from storage, so it has to be made again. */
   missing: boolean;
+  /** When the creator approved this exact video for posting. */
+  approvedAt?: Date | null;
   createdAt: Date;
 };
 /** Every stored file. Written before the upload, so nothing in storage is ever unaccounted for. */
@@ -112,7 +120,65 @@ export type WorkerDoc = {_id: string; seenAt: Date};
 /** A short recording of each narrator. It belongs to the app, not to a person. */
 export type VoiceSampleDoc = {_id: Voice; voiceKey: string; voiceSource: VideoDoc['voiceSource']; text: string; file: string; recordedAt: Date};
 
-export type PreferenceDoc = {_id: string; voice: Voice};
+export type PreferenceDoc = {_id: string; voice?: Voice; timezone?: string};
+
+export type Posting = 'scheduled' | 'posting' | 'published' | 'attention';
+/** One person's Instagram account. Its record goes when they disconnect. */
+export type ConnectionDoc = {
+  /** The owner. One connection each. */
+  _id: string;
+  /** The professional account's id. A unique index allows each account one owner here. */
+  userId: string;
+  /** Meta's other id for the same person, which it uses when they remove the app. */
+  appScopedId: string;
+  username: string; type: string; practice: boolean;
+  /** Encrypted. Null once Instagram has said it no longer works. */
+  token: string | null;
+  state: 'connected' | 'reconnect';
+  expiresAt: Date; renewAfter: Date;
+  /** Changes with every sign-in, so slow work with an old token cannot touch a newer connection. */
+  grantId: string; connectedAt: Date;
+};
+export type ConnectStateDoc = {_id: string; ownerId: string; returnTo: string; expiresAt: Date};
+/** What someone can check after asking Meta to have their data deleted. */
+export type DeletionDoc = {_id: string; at: Date};
+
+export type PostProblem = {
+  code: 'late' | 'disconnected' | 'reconnect' | 'other-account' | 'missing' | 'daily-limit' | 'restricted' | 'rejected' | 'fetch' | 'busy' | 'processing' | 'setup' | 'not-posted' | 'access';
+  message: string;
+};
+/**
+ * One decision to post one video to one account. Everything that was approved is copied in,
+ * so later edits, new videos and new connections cannot change it.
+ */
+export type PostDoc = {
+  _id: string; ownerId: string; projectId: string;
+  /** Made by the browser for each decision, so that a repeated click finds this post instead of making another. */
+  requestId: string;
+  /**
+   * `publishing` is set just before the one call that makes it public. From there it only ever
+   * becomes `published`, or `unknown` until Instagram has been asked what happened.
+   */
+  state: 'scheduled' | 'preparing' | 'publishing' | 'unknown' | 'published' | 'attention' | 'cancelled';
+  /** True until it is published or cancelled. A unique index allows one at a time per project. */
+  live: boolean;
+  rev: number;
+  videoId: string; versionNumber: number; file: string;
+  coverScene: string; coverMs: number; caption: string;
+  destination: {userId: string; username: string; practice: boolean};
+  dueAt: Date;
+  /** The timezone it was scheduled in. Null for posting straight away. */
+  timezone: string | null;
+  /** Instagram's id for the uploaded, not yet public video. It can be published once only. */
+  uploadId: string | null; uploadedAt: Date | null;
+  submittedAt: Date | null;
+  /** How often this stage has been checked or tried. */
+  tries: number;
+  mediaId: string | null; permalink: string | null; captionMissing: boolean;
+  problem: PostProblem | null;
+  notBefore: Date; workerId: string | null; leaseUntil: Date | null;
+  createdAt: Date; publishedAt: Date | null;
+};
 
 // What the browser receives. Owner ids never leave the server.
 export type VersionView = {
@@ -133,7 +199,26 @@ export type JobView = Pick<VideoJobDoc, 'versionId' | 'versionNumber' | 'state' 
   waiting: 'busy' | 'no-worker' | 'retry' | null;
 };
 export type VideoView = Pick<VideoDoc, 'versionId' | 'versionNumber' | 'bytes' | 'seconds' | 'voice' | 'scenes' | 'missing'> & {
-  id: string; createdAt: string; standInVoice: boolean; standInScript: boolean;
+  id: string; createdAt: string; approved: boolean; standInVoice: boolean; standInScript: boolean;
+};
+export type InstagramView = {
+  /** Why nobody can connect or post in this copy of the app, or null when they can. */
+  unavailable: string | null;
+  practice: boolean;
+  account: {id: string; username: string; type: string; needsReconnect: boolean} | null;
+};
+export type PostView = Pick<PostDoc, 'state' | 'live' | 'rev' | 'videoId' | 'versionNumber' | 'coverScene' | 'caption' | 'timezone' | 'permalink' | 'captionMissing' | 'problem'> & {
+  id: string; username: string; accountId: string; practice: boolean; dueAt: string; publishedAt: string | null;
+};
+export type PublishingView = {
+  approvedVideoId: string | null; suggestedCaption: string;
+  /** Newest first. At most one is live. */
+  posts: PostView[];
+  instagram: InstagramView;
+  /** The timezone last used for scheduling. */
+  timezone: string | null;
+  /** False while nothing is running that could send posts. */
+  senderRunning: boolean;
 };
 export type ProjectView = {
   id: string; title: string; voice: Voice; idea: Idea; rev: number; stage: Stage; updatedAt: string;
@@ -150,8 +235,10 @@ export type ProjectView = {
   videos: VideoView[];
   /** True while no Gemini key is configured. */
   standInWriter: boolean;
+  publishing: PublishingView;
 };
-export type ProjectCard = {id: string; title: string; topic: string; stage: Stage; updatedAt: string; cover: Storyboard | null; videoId: string | null};
+export type CardPost = {posting: Posting; dueAt: string | null; timezone: string | null; username: string; practice: boolean};
+export type ProjectCard = {post: CardPost | null; id: string; title: string; topic: string; stage: Stage; updatedAt: string; cover: Storyboard | null; videoId: string | null};
 /** Where the browser plays or downloads a video. The server checks who is asking. */
 export const videoFile = (projectId: string, videoId: string, download = false) =>
   `/api/projects/${projectId}/videos/${videoId}/file${download ? '?download' : ''}`;

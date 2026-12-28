@@ -4,6 +4,7 @@ import {useRouter} from 'next/navigation';
 import {useMemo, useRef, useState, type FormEvent} from 'react';
 import {api, messageOf} from '@/lib/client/api';
 import type {FilterName} from '@/lib/projects';
+import {describeTime} from '@/lib/local-time';
 import {LIMITS, videoFile, type ProjectCard, type Stage} from '@/lib/records';
 import {estimateTimeline} from '@/lib/story/estimate';
 import {Ago} from './Ago';
@@ -16,12 +17,20 @@ const FILTERS: {id: FilterName; label: string; empty: string}[] = [
   {id: 'drafts', label: 'Drafts', empty: 'No drafts right now.'},
   {id: 'making', label: 'Being made', empty: 'No video is being made right now.'},
   {id: 'ready', label: 'Ready', empty: 'No finished videos yet. Approve a storyboard and its video appears here.'},
+  {id: 'scheduled', label: 'Scheduled', empty: 'No posts are waiting to go out.'},
+  {id: 'published', label: 'Published', empty: 'Nothing has been posted to Instagram yet.'},
   {id: 'attention', label: 'Needs attention', empty: 'Nothing needs your attention.'},
 ];
 const STAGES: Record<Stage, string> = {
   idea: 'Idea', writing: 'Writing storyboard', review: 'Storyboard to review', approved: 'Storyboard approved', making: 'Making video', ready: 'Video ready', attention: 'Needs attention',
 };
 const EXAMPLE = 'What happens when you pay by UPI?';
+
+function PostLine({post}: {post: NonNullable<ProjectCard['post']>}) {
+  const when = post.dueAt && post.timezone ? describeTime(new Date(post.dueAt), post.timezone) : null;
+  const text = post.posting === 'attention' ? 'Instagram post needs attention' : post.posting === 'published' ? `Posted to @${post.username}` : post.posting === 'posting' ? 'Posting to Instagram' : `Scheduled for ${when}`;
+  return <p className={`small post-${post.posting}`}>{text}{post.practice && ' (practice)'}</p>;
+}
 
 function Cover({card}: {card: ProjectCard}) {
   const timed = useMemo(() => card.cover && estimateTimeline(card.cover).scenes[0], [card.cover]);
@@ -85,6 +94,7 @@ export function Dashboard({initial}: {initial: Page}) {
                   <h2>{card.title}</h2>
                 </Link>
                 <p className={`stage stage-${card.stage}`}>{STAGES[card.stage]}</p>
+                {card.post && <PostLine post={card.post} />}
                 <p className="muted small"><Ago iso={card.updatedAt} /></p>
                 <div className="card-actions">
                   {card.videoId && <a className="link" href={videoFile(card.id, card.videoId, true)} aria-label={`Download ${card.title}`}>Download</a>}
@@ -135,6 +145,7 @@ function Delete({card, onClose, onDone}: Action) {
   return (
     <Dialog title={`Delete “${card.title}”?`} onClose={onClose}>
       <p>This removes the idea, its chat, every storyboard version and every finished video. It cannot be undone.</p>
+      {card.post && <p>{card.post.posting === 'published' ? 'Posts already on Instagram stay there.' : 'Its waiting Instagram post is cancelled. Posts already on Instagram stay there.'}</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="secondary" autoFocus onClick={onClose}>Keep it</button>

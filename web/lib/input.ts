@@ -34,3 +34,18 @@ export const wordFix = pin.extend({
 }).refine((f) => f.caption !== undefined || f.say !== undefined, 'Enter a spelling or a pronunciation.');
 export const narratorChange = z.object({versionId: z.string().max(60), voice});
 export const ideaMessage = z.object({text: z.string().trim().min(1, 'Write a message first.').max(LIMITS.topic, `Keep messages under ${n(LIMITS.topic)} characters.`)});
+
+export const postRequest = z.object({
+  videoId: z.string().max(60), accountId: z.string().max(60),
+  // Over-long captions are explained by the caption rules, so this only stops abuse.
+  caption: z.string().max(10_000), coverScene: z.string().max(40),
+  when: z.object({local: z.string().max(20), timezone: z.string().max(60), pick: z.enum(['first', 'second']).nullable()}).nullable(),
+  again: z.boolean().default(false),
+});
+export const newPost = postRequest.extend({requestId: z.uuid()});
+export const postAction = z.discriminatedUnion('action', [
+  postRequest.extend({action: z.literal('change'), rev}),
+  z.object({action: z.literal('cancel')}),
+  z.object({action: z.literal('recheck')}),
+  z.object({action: z.literal('settle'), posted: z.boolean()}),
+]);

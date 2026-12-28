@@ -2,12 +2,13 @@
  * Operator command for the approved-email list (PRD FR-01). There is no public sign-up.
  *   npm run access -- add someone@example.com "Their Name"
  *   npm run access -- link someone@example.com     new password link, for recovery
- *   npm run access -- remove someone@example.com   blocks sign-in and ends sessions; keeps their projects
+ *   npm run access -- remove someone@example.com   blocks sign-in and ends sessions; stops waiting posts; keeps their projects
  *   npm run access -- list
  */
 import {randomBytes} from 'node:crypto';
 import {auth} from '../lib/auth';
 import {collections, mongo} from '../lib/db';
+import {stopPostsOf} from '../lib/posts';
 
 const [command, rawEmail, name] = process.argv.slice(2);
 const email = rawEmail?.trim().toLowerCase();
@@ -34,7 +35,8 @@ async function change(email: string) {
   } else if (command === 'remove') {
     const {deletedCount} = await access.deleteOne({_id: email});
     if (found) await internalAdapter.deleteUserSessions(found.id);
-    console.log(deletedCount ? `${email} can no longer sign in. Their projects were kept.` : `${email} was not on the approved list.`);
+    const stopped = found ? await stopPostsOf(found.id) : 0;
+    console.log(deletedCount ? `${email} can no longer sign in. Their projects were kept.${stopped ? ` Instagram posts stopped: ${stopped}.` : ''}` : `${email} was not on the approved list.`);
   } else {
     throw new Error(`Unknown command "${command}"`);
   }

@@ -78,7 +78,8 @@ export async function renderVideo({scenes, footnote, track, cache, output, onPro
   }
   const list = `${output}.txt`;
   await fs.writeFile(list, jobs.map((j) => `file '${j.file!.replaceAll("'", "'\\''")}'`).join('\n'));
-  await exec('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-i', track, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', output], {signal});
+  // Instagram takes AAC up to 128 kbps and asks for files without edit lists.
+  await exec('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-i', track, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-use_editlist', '0', '-movflags', '+faststart+negative_cts_offsets', output], {signal});
   await fs.rm(list);
   return {rendered: missing.map((j) => j.timed.scene.id), reused: scenes.length - missing.length};
 }

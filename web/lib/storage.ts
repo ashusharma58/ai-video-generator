@@ -16,6 +16,9 @@ export type Storage = {
   /** Copies a stored file to `file`. False when there is none. */
   fetch(key: string, file: string): Promise<boolean>;
   remove(key: string): Promise<void>;
+  has(key: string): Promise<boolean>;
+  /** An address that anyone can download from until it runs out. Missing where the storage has no addresses of its own. */
+  link?(key: string, type: string, seconds: number): Promise<string>;
   /** Null when the file is gone. */
   serve(key: string, delivery: Delivery): Promise<Response | null>;
 };
@@ -37,6 +40,7 @@ export function folderStorage(root: string): Storage {
     },
     fetch: (key, file) => fs.copyFile(at(key), file).then(() => true, (error) => { if (gone(error)) return false; throw error; }),
     remove: (key) => fs.rm(at(key), {force: true}),
+    has: (key) => fs.access(at(key)).then(() => true, (error) => { if (gone(error)) return false; throw error; }),
     async serve(key, {range, type, downloadAs}) {
       const file = at(key);
       const size = await fs.stat(file).then((s) => s.size, (error) => { if (gone(error)) return null; throw error; });
@@ -74,7 +78,17 @@ export function bucketStorage(settings: {endpoint: string; bucket: string; acces
     if (!response.ok && response.status !== 404) throw new Error(`Storage refused ${init.method ?? 'GET'} (HTTP ${response.status})`);
     return response;
   };
+  const signed = async (key: string, seconds: number, type: string, shown: string) => {
+    const url = new URL(at(key));
+    url.searchParams.set('X-Amz-Expires', String(seconds));
+    url.searchParams.set('response-content-type', type);
+    url.searchParams.set('response-content-disposition', shown);
+    return (await client.sign(url.toString(), {aws: {signQuery: true}})).url;
+  };
+  const has = async (key: string) => (await ask(key, {method: 'HEAD'})).ok;
   return {
+    has,
+    link: (key, type, seconds) => signed(key, seconds, type, disposition()),
     async put(key, file, type) {
       const {ok} = await ask(key, {method: 'PUT', body: await fs.readFile(file), headers: {'content-type': type}});
       if (!ok) throw new Error('The storage bucket does not exist');
@@ -87,13 +101,9 @@ export function bucketStorage(settings: {endpoint: string; bucket: string; acces
     },
     async remove(key) { await ask(key, {method: 'DELETE'}); },
     async serve(key, {type, downloadAs}) {
-      if (!(await ask(key, {method: 'HEAD'})).ok) return null;
-      const url = new URL(at(key));
-      url.searchParams.set('X-Amz-Expires', String(LINK_SECONDS));
-      url.searchParams.set('response-content-type', type);
-      url.searchParams.set('response-content-disposition', disposition(downloadAs));
-      const signed = await client.sign(url.toString(), {aws: {signQuery: true}});
-      return new Response(null, {status: 302, headers: {location: signed.url, 'cache-control': 'private, no-store'}});
+      if (!await has(key)) return null;
+      const location = await signed(key, LINK_SECONDS, type, disposition(downloadAs));
+      return new Response(null, {status: 302, headers: {location, 'cache-control': 'private, no-store'}});
     },
   };
 }
